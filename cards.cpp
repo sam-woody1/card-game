@@ -4,6 +4,18 @@
 #include <limits>
 #include <stdexcept>
 #include <string_view>
+#include <vector>
+
+static card_type parse_card_type(std::string_view text) {
+    if (text == "Creature")    return card_type::creature;
+    if (text == "Instant")     return card_type::instant;
+    if (text == "Sorcery")     return card_type::sorcery;
+    if (text == "Land")        return card_type::land;
+    if (text == "Artifact")    return card_type::artifact;
+    if (text == "Enchantment") return card_type::enchantment;
+
+    throw std::runtime_error("Unknown card type: " + std::string(text));
+}
 
 static mana_cost parse_mana_cost(std::string_view text) {
     mana_cost cost;
@@ -129,10 +141,57 @@ card load_card(const std::string& database_path,
         result.toughness = sqlite3_column_int(statement, 5);
     }
 
-    // 6. Release the query, close the connection, return the card.
+    // 6. Done with the first query. Reuse the statement variable.
+    sqlite3_finalize(statement);
+    statement = nullptr;
+
+    // 7. Look up every type for this card's id.
+    const char* types_sql =
+        "SELECT type FROM card_types WHERE card_id = ?;";
+
+    status = sqlite3_prepare_v2(db, types_sql, -1, &statement, nullptr);
+    if (status == SQLITE_OK) {
+        status = sqlite3_bind_int(statement, 1, result.id);
+    }
+    if (status != SQLITE_OK) {
+        std::string message = sqlite3_errmsg(db);
+        sqlite3_finalize(statement);
+        sqlite3_close(db);
+        throw std::runtime_error(message);
+    }
+
+    // 8. Step through the rows: one row per type.
+    std::vector<std::string> type_texts;
+
+    while ((status = sqlite3_step(statement)) == SQLITE_ROW) {
+        type_texts.push_back(reinterpret_cast<const char*>(
+            sqlite3_column_text(statement, 0)
+        ));
+    }
+
+    if (status != SQLITE_DONE) {
+        std::string message = sqlite3_errmsg(db);
+        sqlite3_finalize(statement);
+        sqlite3_close(db);
+        throw std::runtime_error(message);
+    }
+
+    // 9. Release the query and close the connection.
     sqlite3_finalize(statement);
     sqlite3_close(db);
 
+    // 10. Convert the text into C++ values.
     result.cost = parse_mana_cost(mana_text);
+
+    for (const std::string& text : type_texts) {
+        result.types.push_back(parse_card_type(text));
+    }
+
+    if (result.types.empty()) {
+        throw std::runtime_error("Card has no types: " + card_name);
+    }
+
     return result;
 }
+
+
