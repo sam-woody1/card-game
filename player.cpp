@@ -12,8 +12,9 @@ bool Draw_card (Player& player){
 
 }
 
-void take_damage(Player& player){
-    
+void lose_life(Player& player, int amount){
+    player.life -= amount;
 }
+
 
 

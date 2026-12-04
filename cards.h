@@ -40,6 +40,7 @@ struct card{
     std::string card_name;
     std::string rules_text;
     std::vector<card_type> types; // one or more types
+    mana_cost produces;           // mana made when tapped (lands); all zero if none
 
     std::optional<int> power;
     std::optional<int> toughness;
@@ -49,6 +50,11 @@ struct card{
     }
 };
 
+// Load one card by its exact name. Throws std::runtime_error if the
+// database can't be opened, the card isn't found, or its data is invalid.
 card load_card(const std::string& database_path,
                const std::string& card_name);
+
+// Load every card in the database, ordered by id, using one connection.
+std::vector<card> load_all_cards(const std::string& database_path);
 

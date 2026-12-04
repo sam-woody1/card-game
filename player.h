@@ -13,8 +13,8 @@ struct mana_pool {
     int colorless = 0;
 };
 
-struct creature_in_play {
-    card creature;
+struct permanent{
+    card source;              // the card this permanent is
     int damage_marked = 0;
     bool tapped = false;
     bool summoning_sick = true;
@@ -23,16 +23,15 @@ struct creature_in_play {
 struct Player {
     std::string name;
 
-    int life = 0;
+    int life = 20;
 
     mana_pool mana;
 
     std::vector<card> library;
     std::vector<card> hand;
-    std::vector<creature_in_play> battlefield;
+    std::vector<permanent> battlefield;
     std::vector<card> graveyard;
 };
 
+void lose_life (Player& player, int amount);
 bool Draw_card (Player& player);
-
-void take_damage(Player& player);
