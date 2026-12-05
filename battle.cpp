@@ -1,7 +1,6 @@
 #include "battle.h"
+#include "effects.h"
 #include "player.h"
-
-void check_state_based_actions(Battle& b);   // defined further down
 
 static bool is_main_phase_of(const Battle& b, int player_index){
     return b.active_player == player_index &&
@@ -30,29 +29,13 @@ static bool is_permanent(const card& c){
             c.has_type(card_type::enchantment);
 }
 
-static bool needs_target(const card& c){
-    return c.card_name == "Lightning Bolt";     // temporary: will come from card data
-}
-
-static bool is_valid_target(const Battle& b, const target& t){
-    if (t.player_index < 0 || t.player_index > 1) return false;
-    if (t.permanent_index == -1) return true;   // targeting the player
-    return t.permanent_index >= 0 &&
-           static_cast<std::size_t>(t.permanent_index) < b.players[t.player_index].battlefield.size();
-}
-
-static void resolve_spell(Battle& b, int caster, const card& c, const target& t){
-    (void)caster;                               // unused until effects need it
-    if (c.card_name == "Lightning Bolt") deal_damage(b, t, 3);
-}
-
 static bool cast_spell(Battle& b, int player_index, int hand_index, const target& t){
     Player& p = b.players[player_index];
     const card& in_hand = p.hand[hand_index];
 
     // check everything before changing anything
     if(!can_cast_now(b, player_index, in_hand)) return false;
-    if(needs_target(in_hand) && !is_valid_target(b, t)) return false;
+    if(!targets_are_valid(b, in_hand, t)) return false;
     if(!pay(p.mana, in_hand.cost)) return false;
 
     card c = in_hand; 
@@ -61,7 +44,7 @@ static bool cast_spell(Battle& b, int player_index, int hand_index, const target
     if(is_permanent(c)){
         p.battlefield.push_back(permanent{c});
     } else {
-        resolve_spell(b, player_index, c, t);
+        resolve_effects(b, player_index, c, effect_event::cast, t);
         p.graveyard.push_back(c);
     }
     check_state_based_actions(b);
