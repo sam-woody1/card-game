@@ -81,14 +81,6 @@ static std::vector<target> affected(const Battle& b, int controller,
     return result;
 }
 
-// Damage without the state-based check, so several targets can be hit
-// before anything dies (dying removes creatures and shifts the indexes).
-static void mark_damage(Battle& b, const target& t, int amount) {
-    Player& p = b.players[t.player_index];
-    if (t.permanent_index == -1) lose_life(p, amount);
-    else p.battlefield[t.permanent_index].damage_marked += amount;
-}
-
 void resolve_effect(Battle& b, int controller, const effect& e, const target& t) {
     const std::vector<target> targets = affected(b, controller, e.target, t);
 

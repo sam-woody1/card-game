@@ -108,20 +108,6 @@ void check_state_based_actions(Battle& b){
     }
 }
 
-void deal_damage(Battle& battle, const target& t, int amount){
-    if (t.player_index < 0 || t.player_index > 1) return;   // invalid target: ignore
-    Player& p = battle.players[t.player_index];
-
-    if (t.permanent_index == -1) {
-        lose_life(p, amount);
-    } else {
-        if (t.permanent_index < 0 ||
-            static_cast<std::size_t>(t.permanent_index) >= p.battlefield.size()) return;   // invalid target: ignore
-        p.battlefield[t.permanent_index].damage_marked += amount;
-    }
-    check_state_based_actions(battle);
-}
-
 static void untap_step(Battle& b){
     b.turn_number++; 
     for(permanent& c : b.players[b.active_player].battlefield){
@@ -152,7 +138,8 @@ static void enter_step (Battle& b){
     switch(b.step){
         case turn_step::untap: untap_step(b); break;
         case turn_step::draw: draw_step(b); break; 
-        case turn_step::combat_damage: /*resolve conbat*/ break; 
+        case turn_step::combat_damage: combat_damage_step(b); break;
+        case turn_step::end_combat: end_combat_step(b); break;
         case turn_step::cleanup: cleanup_step(b); break;
         default: break;
     }
@@ -204,4 +191,10 @@ permanent* find_permanent(Battle& b, int id){
             if(perm.id == id) return &perm;
 
     return nullptr;
+}
+
+void mark_damage(Battle& b, const target& t, int amount) {
+    Player& p = b.players[t.player_index];
+    if (t.permanent_index == -1) lose_life(p, amount);
+    else p.battlefield[t.permanent_index].damage_marked += amount;
 }

@@ -14,7 +14,8 @@ struct permanent{
     bool summoning_sick = true;
     bool destroyed = false;
     bool attacking = false;
-    int blocking_id = -1;      // id of the attacker this creature blocks, -1 = not blocking
+    int blocking_id = -1;   
+    bool blocked = false;   
 };
 
 struct Player {
