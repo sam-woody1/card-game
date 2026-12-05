@@ -1,6 +1,7 @@
 #include "battle.h"
 #include "effects.h"
 #include "player.h"
+#include "combat.h"
 
 static bool is_main_phase_of(const Battle& b, int player_index){
     return b.active_player == player_index &&
@@ -12,6 +13,14 @@ static bool can_cast_now(const Battle& b, int player_index, const card& c){
     return is_main_phase_of(b,player_index);
 }
 
+// Every permanent enters through here, so it always gets a unique id.
+// (Later: 'enters' triggers fire here too.)
+static void enter_battlefield(Battle& b, int player_index, const card& c){
+    permanent perm{c};
+    perm.id = b.next_permanent_id++;
+    b.players[player_index].battlefield.push_back(perm);
+}
+
 static bool play_land(Battle& b, int player_index, int hand_index){
     Player& p = b.players[player_index];
     if (!is_main_phase_of(b, player_index)) return false; 
@@ -19,7 +28,7 @@ static bool play_land(Battle& b, int player_index, int hand_index){
 
     card c = p.hand[hand_index];
     p.hand.erase(p.hand.begin() + hand_index);
-    p.battlefield.push_back(permanent{c});
+    enter_battlefield(b, player_index, c);
     p.lands_played_this_turn++;
     return true;
 }
@@ -42,7 +51,7 @@ static bool cast_spell(Battle& b, int player_index, int hand_index, const target
     p.hand.erase(p.hand.begin() + hand_index);
 
     if(is_permanent(c)){
-        p.battlefield.push_back(permanent{c});
+        enter_battlefield(b, player_index, c);
     } else {
         resolve_effects(b, player_index, c, effect_event::cast, t);
         p.graveyard.push_back(c);
@@ -186,4 +195,13 @@ bool tap_for_mana(Battle& b, int player_index, int permanent_index){
     land.tapped = true;
     add_mana (p.mana, land.source.produces);
     return true;
+}
+
+// Use the pointer right away; don't store it (removing a permanent can invalidate it).
+permanent* find_permanent(Battle& b, int id){
+    for(Player& p : b.players)
+        for(permanent& perm: p.battlefield)
+            if(perm.id == id) return &perm;
+
+    return nullptr;
 }

@@ -8,10 +8,13 @@
 
 struct permanent{
     card source;              // the card this permanent is
+    int id = 0;               // unique for the whole game; 0 = not assigned (see enter_battlefield)
     int damage_marked = 0;
     bool tapped = false;
     bool summoning_sick = true;
     bool destroyed = false;
+    bool attacking = false;
+    int blocking_id = -1;      // id of the attacker this creature blocks, -1 = not blocking
 };
 
 struct Player {

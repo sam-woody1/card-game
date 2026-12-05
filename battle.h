@@ -18,6 +18,7 @@ struct Battle {
     int turn_number = 0;      // incremented at the start of each turn
     turn_step step = turn_step::untap;
     int winner = -1;          // index of the winning player, -1 if none yet, draw_result (-2) for a draw
+    int next_permanent_id = 1;  // next id handed out by enter_battlefield
 };
 
 constexpr int draw_result = -2;
@@ -34,4 +35,5 @@ void check_state_based_actions(Battle& b);   // players at 0 life lose, damaged 
 bool play_card(Battle& b, int player_index, int hand_index, target t = {});
 void start_battle(Battle& b);
 bool tap_for_mana (Battle& b, int player_index, int permanent_index);
+permanent* find_permanent(Battle& b, int id);   // nullptr if nothing has that id (it left the battlefield)
 

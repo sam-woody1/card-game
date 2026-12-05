@@ -14,7 +14,9 @@ cards.db-> cards.h->cards.cpp contain the card library, creates card object, car
 
 mana.h -> mana.cpp : all of the mana/casting logic
 
-effects.h -> effects.cpp : what each effect action does (damage, ...), targeting rules
+effects.h -> effects.cpp : what each effect action does (damage, draw, gain_life, destroy), targeting rules
+
+combat.h -> combat.cpp : attacking, blocking, combat damage
 
 cards.sql : the source of truth for every card (schema + all cards). Edit this, not cards.db, then rebuild:
 
@@ -22,7 +24,7 @@ cards.sql : the source of truth for every card (schema + all cards). Edit this, 
 
 Build:
 
-    g++ -std=c++17 main.cpp battle.cpp player.cpp cards.cpp mana.cpp effects.cpp sqlite3.o -o card-game.exe
+    g++ -std=c++17 main.cpp battle.cpp player.cpp cards.cpp mana.cpp effects.cpp combat.cpp sqlite3.o -o card-game.exe
 
 
 
