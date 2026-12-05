@@ -80,6 +80,50 @@ static card_type parse_card_type(std::string_view text) {
     throw std::runtime_error("Unknown card type: " + std::string(text));
 }
 
+// The text used in card_effects / card_keywords. Unknown text throws, so a typo
+// in the database stops the game at startup instead of silently doing nothing.
+static effect_event parse_event(std::string_view text) {
+    if (text == "cast")    return effect_event::cast;
+    if (text == "enters")  return effect_event::enters;
+    if (text == "dies")    return effect_event::dies;
+    if (text == "upkeep")  return effect_event::upkeep;
+    if (text == "attacks") return effect_event::attacks;
+
+    throw std::runtime_error("Unknown effect event: " + std::string(text));
+}
+
+static effect_action parse_action(std::string_view text) {
+    if (text == "damage")    return effect_action::damage;
+    if (text == "draw")      return effect_action::draw;
+    if (text == "gain_life") return effect_action::gain_life;
+    if (text == "destroy")   return effect_action::destroy;
+
+    throw std::runtime_error("Unknown effect action: " + std::string(text));
+}
+
+static target_kind parse_target(std::string_view text) {
+    if (text == "none")          return target_kind::none;
+    if (text == "any")           return target_kind::any;
+    if (text == "creature")      return target_kind::creature;
+    if (text == "player")        return target_kind::player;
+    if (text == "you")           return target_kind::you;
+    if (text == "opponent")      return target_kind::opponent;
+    if (text == "each_creature") return target_kind::each_creature;
+    if (text == "each_opponent") return target_kind::each_opponent;
+
+    throw std::runtime_error("Unknown effect target: " + std::string(text));
+}
+
+static keyword parse_keyword(std::string_view text) {
+    if (text == "flying")     return keyword::flying;
+    if (text == "haste")      return keyword::haste;
+    if (text == "trample")    return keyword::trample;
+    if (text == "vigilance")  return keyword::vigilance;
+    if (text == "deathtouch") return keyword::deathtouch;
+
+    throw std::runtime_error("Unknown keyword: " + std::string(text));
+}
+
 // Parses text like "{2}{G}{G}". An empty string is a cost of 0.
 // Also used for what a land produces, e.g. "{G}".
 static mana_cost parse_mana_cost(std::string_view text) {
@@ -154,6 +198,40 @@ static void add_type(card& target, const std::string& type_text) {
     }
 }
 
+static void add_keyword(card& target, const std::string& keyword_text) {
+    try {
+        target.keywords.push_back(parse_keyword(keyword_text));
+    } catch (const std::exception& error) {
+        throw std::runtime_error(target.card_name + ": " + error.what());
+    }
+}
+
+// Reads one card_effects row: card_id, event, action, amount, target.
+static effect read_effect_row(sqlite3_stmt* statement, const std::string& card_name) {
+    effect e;
+    try {
+        e.event  = parse_event (column_string(statement, 1));
+        e.action = parse_action(column_string(statement, 2));
+        e.amount = sqlite3_column_int(statement, 3);
+        e.target = parse_target(column_string(statement, 4));
+    } catch (const std::exception& error) {
+        throw std::runtime_error(card_name + ": " + error.what());
+    }
+    return e;
+}
+
+// Finds the card a type/effect/keyword row belongs to.
+static card& card_for_id(std::vector<card>& cards,
+                         const std::unordered_map<int, std::size_t>& index_by_id,
+                         int card_id, const std::string& table) {
+    const auto found = index_by_id.find(card_id);
+    if (found == index_by_id.end()) {
+        throw std::runtime_error(table + " lists card_id " + std::to_string(card_id)
+                                 + ", but no card has that id");
+    }
+    return cards[found->second];
+}
+
 // Rules every card must follow, checked once it is fully loaded.
 static void validate_card(const card& c) {
     if (c.types.empty()) {
@@ -162,37 +240,41 @@ static void validate_card(const card& c) {
     if (c.has_type(card_type::creature) && (!c.power || !c.toughness)) {
         throw std::runtime_error(c.card_name + ": creature is missing power or toughness");
     }
+
+    bool has_cast_effect = false;
+    for (const effect& e : c.effects) {
+        if (e.event == effect_event::cast) has_cast_effect = true;
+
+        // every action we have so far needs something to act on
+        if (e.target == target_kind::none) {
+            throw std::runtime_error(c.card_name + ": effect has no target (use 'you', 'any', ...)");
+        }
+        const bool needs_amount = e.action == effect_action::damage ||
+                                  e.action == effect_action::draw ||
+                                  e.action == effect_action::gain_life;
+        if (needs_amount && e.amount <= 0) {
+            throw std::runtime_error(c.card_name + ": effect needs an amount greater than 0");
+        }
+    }
+
+    const bool is_spell = c.has_type(card_type::instant) || c.has_type(card_type::sorcery);
+    if (is_spell && !has_cast_effect) {
+        throw std::runtime_error(c.card_name + ": instant/sorcery has no 'cast' effect in card_effects");
+    }
 }
 
 // ---------------------------------------------------------------------------
 // Public functions (declared in cards.h).
 // ---------------------------------------------------------------------------
+// Reuses load_all_cards so there is only one loader to keep up to date.
+// Loading a few hundred cards takes milliseconds; to get many cards, call
+// load_all_cards once and look them up yourself.
 card load_card(const std::string& database_path,
                const std::string& card_name) {
-    database_handle db = open_database(database_path);
-
-    // 1. Find the card's row by name.
-    statement_handle card_query = prepare(db.get(), card_select + " WHERE name = ?;");
-    check(db.get(), sqlite3_bind_text(card_query.get(), 1, card_name.c_str(),
-                                      -1, SQLITE_TRANSIENT));
-
-    if (!next_row(db.get(), card_query.get())) {
-        throw std::runtime_error("Card not found: " + card_name);
+    for (card& c : load_all_cards(database_path)) {
+        if (c.card_name == card_name) return c;
     }
-    card result = read_card_row(card_query.get());
-
-    // 2. Add every type listed for its id.
-    statement_handle type_query = prepare(db.get(),
-        "SELECT type FROM card_types WHERE card_id = ?;");
-    check(db.get(), sqlite3_bind_int(type_query.get(), 1, result.id));
-
-    while (next_row(db.get(), type_query.get())) {
-        add_type(result, column_string(type_query.get(), 0));
-    }
-
-    validate_card(result);
-    return result;
-    // db, card_query and type_query are cleaned up automatically here.
+    throw std::runtime_error("Card not found: " + card_name);
 }
 
 std::vector<card> load_all_cards(const std::string& database_path) {
@@ -202,9 +284,16 @@ std::vector<card> load_all_cards(const std::string& database_path) {
     std::unordered_map<int, std::size_t> index_by_id; // card id -> position in cards
 
     // 1. Every card row.
+    std::unordered_map<std::string, int> id_by_name;   // to catch duplicate names
     statement_handle card_query = prepare(db.get(), card_select + " ORDER BY id;");
     while (next_row(db.get(), card_query.get())) {
         card c = read_card_row(card_query.get());
+        const auto [existing, inserted] = id_by_name.emplace(c.card_name, c.id);
+        if (!inserted) {
+            throw std::runtime_error("Two cards are named " + c.card_name + " (ids "
+                                     + std::to_string(existing->second) + " and "
+                                     + std::to_string(c.id) + ")");
+        }
         index_by_id[c.id] = cards.size();
         cards.push_back(c);
     }
@@ -214,13 +303,27 @@ std::vector<card> load_all_cards(const std::string& database_path) {
         "SELECT card_id, type FROM card_types;");
     while (next_row(db.get(), type_query.get())) {
         const int card_id = sqlite3_column_int(type_query.get(), 0);
+        card& c = card_for_id(cards, index_by_id, card_id, "card_types");
+        add_type(c, column_string(type_query.get(), 1));
+    }
 
-        const auto found = index_by_id.find(card_id);
-        if (found == index_by_id.end()) {
-            throw std::runtime_error("card_types lists card_id " + std::to_string(card_id)
-                                     + ", but no card has that id");
-        }
-        add_type(cards[found->second], column_string(type_query.get(), 1));
+    // 3. Every effect row, attached to its card in position order.
+    statement_handle effect_query = prepare(db.get(),
+        "SELECT card_id, event, action, amount, target FROM card_effects "
+        "ORDER BY card_id, position;");
+    while (next_row(db.get(), effect_query.get())) {
+        const int card_id = sqlite3_column_int(effect_query.get(), 0);
+        card& c = card_for_id(cards, index_by_id, card_id, "card_effects");
+        c.effects.push_back(read_effect_row(effect_query.get(), c.card_name));
+    }
+
+    // 4. Every keyword row, attached to its card.
+    statement_handle keyword_query = prepare(db.get(),
+        "SELECT card_id, keyword FROM card_keywords;");
+    while (next_row(db.get(), keyword_query.get())) {
+        const int card_id = sqlite3_column_int(keyword_query.get(), 0);
+        card& c = card_for_id(cards, index_by_id, card_id, "card_keywords");
+        add_keyword(c, column_string(keyword_query.get(), 1));
     }
 
     for (const card& c : cards) {

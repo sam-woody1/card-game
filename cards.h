@@ -26,12 +26,12 @@ struct mana_cost {
 
 enum class effect_event {cast, enters, dies, upkeep, attacks};
 enum class effect_action {damage, draw, gain_life, destroy};
-enum class target_kind {none, any, creatures, player, you, opponent, each_creature, each_opponent};
+enum class target_kind {none, any, creature, player, you, opponent, each_creature, each_opponent};
 enum class keyword {flying, haste, trample, vigilance, deathtouch};
 
 struct effect {
-    effect_event event; 
-    effect_action action; 
+    effect_event event = effect_event::cast;
+    effect_action action = effect_action::damage;
     int amount = 0; 
     target_kind target = target_kind::none;
 };
@@ -61,13 +61,17 @@ struct card{
         return std::find(types.begin(), types.end(), t) != types.end();
     }
 
-    std::vector<effects> effects;
-    std::vectors<keyword> keywords;
-    bool has_keyword(keyword k) const;
+    std::vector<effect> effects;    // what the card does, in order (from card_effects)
+    std::vector<keyword> keywords;  // flying, haste... (from card_keywords)
+
+    bool has_keyword(keyword k) const {
+        return std::find(keywords.begin(), keywords.end(), k) != keywords.end();
+    }
 };
 
 // Load one card by its exact name. Throws std::runtime_error if the
-// database can't be opened, the card isn't found, or its data is invalid.
+// database can't be opened, the card isn't found, or any card's data is invalid.
+// (Loads the whole database each call: to get many cards, use load_all_cards once.)
 card load_card(const std::string& database_path,
                const std::string& card_name);
 
