@@ -11,12 +11,14 @@ struct permanent{
     int damage_marked = 0;
     bool tapped = false;
     bool summoning_sick = true;
+    bool destroyed = false;
 };
 
 struct Player {
     std::string name;
 
     int life = 20;
+    bool drew_from_empty = false;
 
     mana_pool mana;
     int lands_played_this_turn = 0;
@@ -29,3 +31,4 @@ struct Player {
 
 void lose_life (Player& player, int amount);
 bool Draw_card (Player& player);
+void gain_life(Player& player, int amount);

@@ -255,6 +255,14 @@ static void validate_card(const card& c) {
         if (needs_amount && e.amount <= 0) {
             throw std::runtime_error(c.card_name + ": effect needs an amount greater than 0");
         }
+        const bool hits_players = e.target == target_kind::player || e.target == target_kind::you ||
+                          e.target == target_kind::opponent || e.target == target_kind::each_opponent;
+        const bool hits_creatures = e.target == target_kind::creature || e.target == target_kind::each_creature;
+
+        if ((e.action == effect_action::draw || e.action == effect_action::gain_life) && !hits_players)
+            throw std::runtime_error(c.card_name + ": draw/gain_life must target a player (you, opponent, player)");
+        if (e.action == effect_action::destroy && !hits_creatures)
+            throw std::runtime_error(c.card_name + ": destroy must target a creature (creature, each_creature)");
     }
 
     const bool is_spell = c.has_type(card_type::instant) || c.has_type(card_type::sorcery);

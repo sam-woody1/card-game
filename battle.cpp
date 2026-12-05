@@ -70,8 +70,9 @@ void lose_game(Battle& b, int loser){
 }
 void check_state_based_actions(Battle& b){
     // both players at 0 or less at the same moment is a draw
-    const bool p0_out = b.players[0].life <= 0;
-    const bool p1_out = b.players[1].life <= 0;
+    const bool p0_out = b.players[0].life <= 0 || b.players[0].drew_from_empty;
+    const bool p1_out = b.players[1].life <= 0 || b.players[1].drew_from_empty;
+
     if (p0_out && p1_out && b.step != turn_step::game_over) {
         b.winner = draw_result;
         b.step = turn_step::game_over;
@@ -87,7 +88,8 @@ void check_state_based_actions(Battle& b){
         for(std::size_t j = 0; j < p.battlefield.size(); ){
             const permanent& perm = p.battlefield[j];
             const auto& tough = perm.source.toughness;
-            if (tough && perm.damage_marked >= *tough){
+            const bool lethal = tough && perm.damage_marked >= *tough;
+            if (lethal || perm.destroyed) {
                 p.graveyard.push_back(perm.source);
                 p.battlefield.erase(p.battlefield.begin() + j);
             }else{
@@ -123,7 +125,8 @@ static void untap_step(Battle& b){
 
 static void draw_step(Battle& b) { 
     if(b.turn_number == 1) return;
-    if (!Draw_card(b.players[b.active_player])) lose_game(b, b.active_player);
+    if(!Draw_card(b.players[b.active_player])) b.players[b.active_player].drew_from_empty = true;
+    check_state_based_actions(b);
 }
 
 static void cleanup_step(Battle& b){

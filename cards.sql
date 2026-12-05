@@ -83,4 +83,21 @@ INSERT INTO cards (id, name, mana_cost, rules_text, power, toughness, produces)
     VALUES (4, 'Mountain', '', '', NULL, NULL, '{R}');
 INSERT INTO card_types VALUES (4, 'Land');
 
+-- Healing Salve: {W} Instant, gain 3 life
+INSERT INTO cards (id, name, mana_cost, rules_text) VALUES (5, 'Healing Salve', '{W}', 'You gain 3 life.');
+INSERT INTO card_types VALUES (5, 'Instant');
+INSERT INTO card_effects (card_id, position, event, action, amount, target) VALUES (5, 1, 'cast', 'gain_life', 3, 'you');
+
+-- Divination: {2}{U} Sorcery, draw 2 cards
+INSERT INTO cards (id, name, mana_cost, rules_text) VALUES (6, 'Divination', '{2}{U}', 'Draw two cards.');
+INSERT INTO card_types VALUES (6, 'Sorcery');
+INSERT INTO card_effects (card_id, position, event, action, amount, target) VALUES (6, 1, 'cast', 'draw', 2, 'you');
+
+-- Infernal Grasp: {1}{B} Instant, destroy target creature, you lose 2 life
+-- (no lose_life action yet: 2 damage to 'you' does the same thing for now)
+INSERT INTO cards (id, name, mana_cost, rules_text) VALUES (7, 'Infernal Grasp', '{1}{B}', 'Destroy target creature. You lose 2 life.');
+INSERT INTO card_types VALUES (7, 'Instant');
+INSERT INTO card_effects (card_id, position, event, action, amount, target) VALUES (7, 1, 'cast', 'destroy', 0, 'creature');
+INSERT INTO card_effects (card_id, position, event, action, amount, target) VALUES (7, 2, 'cast', 'damage', 2, 'you');
+
 COMMIT;

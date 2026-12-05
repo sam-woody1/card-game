@@ -96,12 +96,23 @@ void resolve_effect(Battle& b, int controller, const effect& e, const target& t)
         case effect_action::damage:
             for (const target& each : targets) mark_damage(b, each, e.amount);
             break;
-
-        // Not implemented yet (step D). A card using one of these loads,
-        // but the effect does nothing when it resolves.
-        case effect_action::draw:
         case effect_action::gain_life:
+            for(const target& each : targets)
+                if(each.permanent_index == -1)
+                    gain_life(b.players[each.player_index], e.amount);
+            break;
+        case effect_action::draw:
+            for(const target& each : targets){
+                if (each.permanent_index != -1) continue;
+                Player& p = b.players[each.player_index];
+                for(int i = 0; i < e.amount; i++)
+                    if(!Draw_card(p)) p.drew_from_empty = true;
+            }
+            break;
         case effect_action::destroy:
+            for(const target& each : targets)
+                if (each.permanent_index != -1)
+                    b.players[each.player_index].battlefield[each.permanent_index].destroyed = true;
             break;
     }
     // No state-based check here: see resolve_effects.
@@ -117,3 +128,4 @@ void resolve_effects(Battle& b, int controller, const card& c,
     // the effects run (a death would shift every creature after it).
     check_state_based_actions(b);
 }
+

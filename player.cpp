@@ -16,5 +16,8 @@ void lose_life(Player& player, int amount){
     player.life -= amount;
 }
 
+void gain_life(Player& player, int amount){
+    player.life +=amount;
+}
 
 
