@@ -1,13 +1,83 @@
 #include "battle.h"
 #include "player.h"
 
-bool play_card(Battle& battle, int hand_index){
+void check_state_based_actions(Battle& b);   // defined further down
 
-    // if mana cost is less than mana pool you can play it
-    //then move the creature to the battle field
-    //or move the spell to the graveyard
+static bool is_main_phase_of(const Battle& b, int player_index){
+    return b.active_player == player_index &&
+           (b.step == turn_step::main1 || b.step == turn_step::main2);
+}
 
-    return false; // placeholder until implemented
+static bool can_cast_now(const Battle& b, int player_index, const card& c){
+    if(c.has_type(card_type::instant)) return true;
+    return is_main_phase_of(b,player_index);
+}
+
+static bool play_land(Battle& b, int player_index, int hand_index){
+    Player& p = b.players[player_index];
+    if (!is_main_phase_of(b, player_index)) return false; 
+    if (p.lands_played_this_turn >= 1) return false; 
+
+    card c = p.hand[hand_index];
+    p.hand.erase(p.hand.begin() + hand_index);
+    p.battlefield.push_back(permanent{c});
+    p.lands_played_this_turn++;
+    return true;
+}
+
+static bool is_permanent(const card& c){
+    return c.has_type(card_type::creature) || c.has_type(card_type::artifact) ||
+            c.has_type(card_type::enchantment);
+}
+
+static bool needs_target(const card& c){
+    return c.card_name == "Lightning Bolt";     // temporary: will come from card data
+}
+
+static bool is_valid_target(const Battle& b, const target& t){
+    if (t.player_index < 0 || t.player_index > 1) return false;
+    if (t.permanent_index == -1) return true;   // targeting the player
+    return t.permanent_index >= 0 &&
+           static_cast<std::size_t>(t.permanent_index) < b.players[t.player_index].battlefield.size();
+}
+
+static void resolve_spell(Battle& b, int caster, const card& c, const target& t){
+    (void)caster;                               // unused until effects need it
+    if (c.card_name == "Lightning Bolt") deal_damage(b, t, 3);
+}
+
+static bool cast_spell(Battle& b, int player_index, int hand_index, const target& t){
+    Player& p = b.players[player_index];
+    const card& in_hand = p.hand[hand_index];
+
+    // check everything before changing anything
+    if(!can_cast_now(b, player_index, in_hand)) return false;
+    if(needs_target(in_hand) && !is_valid_target(b, t)) return false;
+    if(!pay(p.mana, in_hand.cost)) return false;
+
+    card c = in_hand; 
+    p.hand.erase(p.hand.begin() + hand_index);
+
+    if(is_permanent(c)){
+        p.battlefield.push_back(permanent{c});
+    } else {
+        resolve_spell(b, player_index, c, t);
+        p.graveyard.push_back(c);
+    }
+    check_state_based_actions(b);
+    return true; 
+}
+
+bool play_card(Battle& b, int player_index, int hand_index, target t){
+
+    if(b.step == turn_step::game_over) return false;
+    if(player_index < 0 || player_index > 1) return false;
+    Player& p = b.players[player_index];
+    if(hand_index < 0 || static_cast<std::size_t>(hand_index) >= p.hand.size()) return false; 
+
+    if(p.hand[hand_index].has_type(card_type::land))
+        return play_land(b, player_index, hand_index);
+    return cast_spell(b, player_index, hand_index, t);
 }
 
 void lose_game(Battle& b, int loser){
@@ -64,6 +134,8 @@ static void untap_step(Battle& b){
         c.tapped = false; 
         c.summoning_sick = false; 
     }
+    b.players[b.active_player].lands_played_this_turn = 0;
+
 }
 
 static void draw_step(Battle& b) { 

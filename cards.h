@@ -24,6 +24,18 @@ struct mana_cost {
 
 };
 
+enum class effect_event {cast, enters, dies, upkeep, attacks};
+enum class effect_action {damage, draw, gain_life, destroy};
+enum class target_kind {none, any, creatures, player, you, opponent, each_creature, each_opponent};
+enum class keyword {flying, haste, trample, vigilance, deathtouch};
+
+struct effect {
+    effect_event event; 
+    effect_action action; 
+    int amount = 0; 
+    target_kind target = target_kind::none;
+};
+
 enum class card_type {
     creature,
     instant,
@@ -48,6 +60,10 @@ struct card{
     bool has_type(card_type t) const {
         return std::find(types.begin(), types.end(), t) != types.end();
     }
+
+    std::vector<effects> effects;
+    std::vectors<keyword> keywords;
+    bool has_keyword(keyword k) const;
 };
 
 // Load one card by its exact name. Throws std::runtime_error if the

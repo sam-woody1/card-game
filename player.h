@@ -19,6 +19,7 @@ struct Player {
     int life = 20;
 
     mana_pool mana;
+    int lands_played_this_turn = 0;
 
     std::vector<card> library;
     std::vector<card> hand;

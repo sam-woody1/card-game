@@ -23,14 +23,14 @@ struct Battle {
 constexpr int draw_result = -2;
 
 struct target {
-    int player_index;
-    int permanent_index = -1;
+    int player_index = -1;      // -1 = no target chosen
+    int permanent_index = -1;   // -1 = the player, otherwise a permanent on their battlefield
 };
 
 void advance_step(Battle& b);
 void lose_game(Battle& b, int loser);
 void deal_damage(Battle& battle, const target& t, int amount);
-bool play_card(Battle& battle, int hand_index);
+bool play_card(Battle& b, int player_index, int hand_index, target t = {});
 void start_battle(Battle& b);
 bool tap_for_mana (Battle& b, int player_index, int permanent_index);
 
