@@ -114,6 +114,18 @@ void start_battle(Battle& b){
     enter_step(b);
 }
 
-bool tap_for_mana(Battle& b, int permanent_index){
-    
+bool tap_for_mana(Battle& b, int player_index, int permanent_index){
+    if (player_index < 0 || player_index > 1) return false; 
+    Player& p = b.players[player_index];
+
+    if(permanent_index < 0 || 
+        static_cast<std::size_t>(permanent_index) >= p.battlefield.size()) return false;
+    permanent& land = p.battlefield[permanent_index];
+
+    if (land.tapped) return false;
+    if (land.source.produces.mana_value() == 0) return false;
+
+    land.tapped = true;
+    add_mana (p.mana, land.source.produces);
+    return true;
 }
