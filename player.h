@@ -3,15 +3,8 @@
 #include "cards.h"
 #include <string>
 #include <vector>
+#include "mana.h"
 
-struct mana_pool {
-    int white = 0;
-    int blue = 0;
-    int black = 0;
-    int red = 0;
-    int green = 0;
-    int colorless = 0;
-};
 
 struct permanent{
     card source;              // the card this permanent is

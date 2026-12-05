@@ -1,7 +1,7 @@
 #pragma once
 
 #include "player.h"
-
+#include "mana.h"
 enum class turn_step {
     untap, upkeep, draw, 
     main1, 
@@ -32,3 +32,6 @@ void lose_game(Battle& b, int loser);
 void deal_damage(Battle& battle, const target& t, int amount);
 bool play_card(Battle& battle, int hand_index);
 void start_battle(Battle& b);
+bool tap_for_mana (Battle& b, int permanent_index); 
+bool play_card(Battle& b, int hand_index); 
+

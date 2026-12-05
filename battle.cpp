@@ -9,6 +9,7 @@ bool play_card(Battle& battle, int hand_index){
 
     return false; // placeholder until implemented
 }
+
 void lose_game(Battle& b, int loser){
     if(b.step ==turn_step::game_over) return;
     b.winner = 1 - loser; 
@@ -42,6 +43,7 @@ void check_state_based_actions(Battle& b){
         }
     }
 }
+
 void deal_damage(Battle& battle, const target& t, int amount){
     if (t.player_index < 0 || t.player_index > 1) return;   // invalid target: ignore
     Player& p = battle.players[t.player_index];
@@ -110,4 +112,8 @@ void start_battle(Battle& b){
     b.winner = -1; 
     b.step = turn_step::untap;
     enter_step(b);
+}
+
+bool tap_for_mana(Battle& b, int permanent_index){
+    
 }
