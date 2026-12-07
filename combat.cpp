@@ -82,7 +82,7 @@ void combat_damage_step(Battle& b){
 
     for (const permanent& attacker : attacking_player.battlefield){
         if (!attacker.attacking) continue;
-        const int power = attacker.source.power.value_or(0);
+        const int power = current_power(b, attacker);
 
         if(!attacker.blocked){
             mark_damage(b, target{defender_side, -1}, power);
@@ -98,7 +98,7 @@ void combat_damage_step(Battle& b){
             if(blocker.blocking_id == -1) continue; 
             const int slot = index_of(attacking_player, blocker.blocking_id);
             if(slot != -1)
-                mark_damage(b, target{attacker_side, slot}, blocker.source.power.value_or(0));
+                mark_damage(b, target{attacker_side, slot}, current_power(b, blocker));
 
         }
 

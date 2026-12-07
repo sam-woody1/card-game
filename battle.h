@@ -31,8 +31,11 @@ struct target {
 void advance_step(Battle& b);
 void lose_game(Battle& b, int loser);
 void check_state_based_actions(Battle& b);   // players at 0 life lose, damaged creatures die
-bool play_card(Battle& b, int player_index, int hand_index, target t = {});
+bool play_card(Battle& b, int player_index, int hand_index,
+               const std::vector<target>& targets = {});
 void start_battle(Battle& b);
 bool tap_for_mana (Battle& b, int player_index, int permanent_index);
 permanent* find_permanent(Battle& b, int id);   // nullptr if nothing has that id (it left the battlefield)
 void mark_damage(Battle& b, const target& t, int amount);
+int current_power(const Battle& b, const permanent& p);
+int current_toughness(const Battle& b, const permanent& p);

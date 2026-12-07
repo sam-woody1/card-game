@@ -38,13 +38,13 @@ static bool is_permanent(const card& c){
             c.has_type(card_type::enchantment);
 }
 
-static bool cast_spell(Battle& b, int player_index, int hand_index, const target& t){
+static bool cast_spell(Battle& b, int player_index, int hand_index, const std::vector<target>& targets){
     Player& p = b.players[player_index];
     const card& in_hand = p.hand[hand_index];
 
     // check everything before changing anything
     if(!can_cast_now(b, player_index, in_hand)) return false;
-    if(!targets_are_valid(b, in_hand, t)) return false;
+    if(!targets_are_valid(b, in_hand, targets)) return false;
     if(!pay(p.mana, in_hand.cost)) return false;
 
     card c = in_hand; 
@@ -53,14 +53,14 @@ static bool cast_spell(Battle& b, int player_index, int hand_index, const target
     if(is_permanent(c)){
         enter_battlefield(b, player_index, c);
     } else {
-        resolve_effects(b, player_index, c, effect_event::cast, t);
+        resolve_effects(b, player_index, c, effect_event::cast, targets);
         p.graveyard.push_back(c);
     }
     check_state_based_actions(b);
     return true; 
 }
 
-bool play_card(Battle& b, int player_index, int hand_index, target t){
+bool play_card(Battle& b, int player_index, int hand_index, const std::vector<target>& targets){
 
     if(b.step == turn_step::game_over) return false;
     if(player_index < 0 || player_index > 1) return false;
@@ -69,7 +69,7 @@ bool play_card(Battle& b, int player_index, int hand_index, target t){
 
     if(p.hand[hand_index].has_type(card_type::land))
         return play_land(b, player_index, hand_index);
-    return cast_spell(b, player_index, hand_index, t);
+    return cast_spell(b, player_index, hand_index, targets);
 }
 
 void lose_game(Battle& b, int loser){
@@ -96,8 +96,8 @@ void check_state_based_actions(Battle& b){
 
         for(std::size_t j = 0; j < p.battlefield.size(); ){
             const permanent& perm = p.battlefield[j];
-            const auto& tough = perm.source.toughness;
-            const bool lethal = tough && perm.damage_marked >= *tough;
+            const bool is_creature = perm.source.has_type(card_type::creature);
+            const bool lethal = is_creature && perm.damage_marked >= current_toughness(b, perm);
             if (lethal || perm.destroyed) {
                 p.graveyard.push_back(perm.source);
                 p.battlefield.erase(p.battlefield.begin() + j);
@@ -131,7 +131,11 @@ static void cleanup_step(Battle& b){
         p.hand.pop_back();
     }
     for (Player& pl : b.players)
-        for(permanent& c : pl.battlefield) c.damage_marked = 0; 
+        for(permanent& c : pl.battlefield){
+            c.damage_marked = 0;
+            c.power_bonus = 0;
+            c.toughness_bonus = 0;
+        }
 }
 
 static void enter_step (Battle& b){
@@ -194,7 +198,18 @@ permanent* find_permanent(Battle& b, int id){
 }
 
 void mark_damage(Battle& b, const target& t, int amount) {
+    if (amount <= 0) return;    // negative power deals no damage (it never heals)
     Player& p = b.players[t.player_index];
     if (t.permanent_index == -1) lose_life(p, amount);
     else p.battlefield[t.permanent_index].damage_marked += amount;
+}
+
+int current_power(const Battle& b, const permanent& p){
+    (void)b;    // unused for now; later: "your creatures get +1/+1" looks at the battlefield
+    return p.source.power.value_or(0) + p.power_bonus;
+}
+
+int current_toughness(const Battle& b, const permanent& p){
+    (void)b;
+    return p.source.toughness.value_or(0) + p.toughness_bonus;
 }

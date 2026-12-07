@@ -16,6 +16,8 @@ struct permanent{
     bool attacking = false;
     int blocking_id = -1;   
     bool blocked = false;   
+    int power_bonus = 0;        // from "until end of turn" effects; reset at cleanup
+    int toughness_bonus = 0;
 };
 
 struct Player {

@@ -14,11 +14,12 @@ static bool is_creature_at(const Battle& b, int player_index, int permanent_inde
            p.battlefield[permanent_index].source.has_type(card_type::creature);
 }
 
-bool needs_target(const card& c) {
-    for (const effect& e : c.effects) {
-        if (e.event == effect_event::cast && is_chosen(e.target)) return true;
-    }
-    return false;
+std::vector<target_kind> targets_needed(const card& c) {
+    std::vector<target_kind> kinds;
+    for (const effect& e : c.effects)
+        if (e.event == effect_event::cast && is_chosen(e.target))
+            kinds.push_back(e.target);
+    return kinds;
 }
 
 bool is_valid_target(const Battle& b, target_kind kind, const target& t) {
@@ -37,13 +38,12 @@ bool is_valid_target(const Battle& b, target_kind kind, const target& t) {
     }
 }
 
-bool targets_are_valid(const Battle& b, const card& c, const target& t) {
-    for (const effect& e : c.effects) {
-        if (e.event == effect_event::cast && is_chosen(e.target) &&
-            !is_valid_target(b, e.target, t)) {
-            return false;
-        }
-    }
+// One target per chosen-target effect, in order; each checked against its own effect's kind.
+bool targets_are_valid(const Battle& b, const card& c, const std::vector<target>& targets) {
+    const std::vector<target_kind> kinds = targets_needed(c);
+    if (targets.size() != kinds.size()) return false;       // too few or too many
+    for (std::size_t i = 0; i < kinds.size(); ++i)
+        if (!is_valid_target(b, kinds[i], targets[i])) return false;
     return true;
 }
 
@@ -111,9 +111,14 @@ void resolve_effect(Battle& b, int controller, const effect& e, const target& t)
 }
 
 void resolve_effects(Battle& b, int controller, const card& c,
-                     effect_event event, const target& t) {
+                     effect_event event, const std::vector<target>& targets) {
+    std::size_t next = 0;                                   // next unused target
     for (const effect& e : c.effects) {
-        if (e.event == event) resolve_effect(b, controller, e, t);
+        if (e.event != event) continue;
+        target chosen{};                                    // "no target" for you/opponent/each_creature
+        if (is_chosen(e.target) && next < targets.size())
+            chosen = targets[next++];
+        resolve_effect(b, controller, e, chosen);
     }
     // MTG rule: deaths and 0-life are checked once the WHOLE card has resolved,
     // not between its effects. This also keeps permanent indexes stable while
