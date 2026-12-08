@@ -63,10 +63,24 @@ Library order: `library.back()` is the top (`Draw_card` takes from there),
 
 Working: casting, lands and mana, damage/draw/gain_life/destroy effects,
 combat with flying/haste/vigilance, state-based actions, deck loading,
-shuffle and draw, mulligan, put_on_bottom and keep_hand.
+shuffle and draw, mulligan, put_on_bottom and keep_hand, and a playable
+two-player text game in main.cpp.
+
+## Playing
+
+Run card-game.exe from the card-game folder (it looks for cards.db there).
+Both players share the keyboard.
+
+- Opening hand: `k` to keep, `m` to mulligan, then the indexes of the cards to put on the bottom
+- Main phases: `play <hand index>`, `tap <battlefield index>`, `next` (moves on; unused mana is lost)
+- Targets: player (0 or 1), then permanent index (-1 = the player)
+- Attacking: how many attackers, then their battlefield indexes (0 = no attack)
+- Blocking: how many blockers, then for each: your blocker's index, the attacker's index
+
+Only the active player acts in main phases (no instants on the opponent's turn yet).
 
 To do:
-- a playable game loop in main.cpp (main.cpp is currently empty)
+- instants on the opponent's turn (priority)
 - `enters`/`dies`/`upkeep`/`attacks` triggers (loaded from the database but never fired yet)
 - trample and deathtouch (loaded but have no effect yet)
 
