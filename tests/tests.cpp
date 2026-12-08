@@ -1,0 +1,442 @@
+// Automated tests for the game engine.
+//
+// Build and run from the card-game folder (it needs cards.db there):
+//     g++ -std=c++17 -I . tests/tests.cpp battle.cpp player.cpp cards.cpp mana.cpp effects.cpp combat.cpp sqlite3.o -o tests/tests.exe
+//     .\tests\tests.exe
+//
+// Each CHECK prints PASS or FAIL. The program returns 1 if anything failed.
+// To add a test: write a new static void test_something(), then call it from main().
+
+#include "battle.h"
+#include "combat.h"
+#include "effects.h"
+
+#include <exception>
+#include <iostream>
+#include <string>
+#include <vector>
+
+static int passed = 0;
+static int failed = 0;
+
+#define CHECK(condition)                                                    \
+    do {                                                                    \
+        if (condition) { ++passed; }                                        \
+        else { ++failed; std::cout << "  FAIL  line " << __LINE__ << ": " #condition "\n"; } \
+    } while (0)
+
+static const std::string database = "cards.db";
+static const std::string deck_name = "Red Green Starter";
+
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+
+static card find_card(const std::vector<card>& cards, const std::string& name) {
+    for (const card& c : cards)
+        if (c.card_name == name) return c;
+    throw std::runtime_error("test setup: no card named " + name);
+}
+
+// A battle that has started turn 1, with both players' opening hands kept.
+static Battle started_battle(const std::vector<card>& deck, unsigned seed = 42) {
+    Battle b;
+    start_battle(b, deck, deck, seed);
+    keep_hand(b, 0);
+    keep_hand(b, 1);
+    return b;
+}
+
+// Moves the battle forward until it reaches 'step'.
+static void advance_to(Battle& b, turn_step step) {
+    for (int i = 0; i < 100 && b.step != step && b.step != turn_step::game_over; ++i)
+        advance_step(b);
+}
+
+// Puts a card straight onto the battlefield, ready to use (no summoning sickness).
+// Returns its battlefield index.
+static int put_on_battlefield(Battle& b, int player, const card& c) {
+    permanent perm{c};
+    perm.id = b.next_permanent_id++;
+    perm.summoning_sick = false;
+    b.players[player].battlefield.push_back(perm);
+    return static_cast<int>(b.players[player].battlefield.size()) - 1;
+}
+
+// Puts a card in a player's hand. Returns its hand index.
+static int put_in_hand(Battle& b, int player, const card& c) {
+    b.players[player].hand.push_back(c);
+    return static_cast<int>(b.players[player].hand.size()) - 1;
+}
+
+// ---------------------------------------------------------------------------
+// Tests
+// ---------------------------------------------------------------------------
+
+static void test_load_deck(const std::vector<card>& deck) {
+    std::cout << "load_deck\n";
+    CHECK(deck.size() == 40);
+
+    int forests = 0, bears = 0;
+    for (const card& c : deck) {
+        if (c.card_name == "Forest") ++forests;
+        if (c.card_name == "Grizzly Bear") ++bears;
+    }
+    CHECK(forests == 10);
+    CHECK(bears == 12);
+
+    bool threw = false;
+    try { load_deck(database, "No Such Deck"); } catch (const std::exception&) { threw = true; }
+    CHECK(threw);
+}
+
+static void test_start_battle(const std::vector<card>& deck) {
+    std::cout << "start_battle\n";
+    Battle a, b;
+    start_battle(a, deck, deck, 42);
+    start_battle(b, deck, deck, 42);
+
+    CHECK(a.step == turn_step::opening_hand);
+    for (int p = 0; p < 2; ++p) {
+        CHECK(a.players[p].hand.size() == 7);
+        CHECK(a.players[p].library.size() == 33);
+    }
+
+    bool same = true;   // same seed -> same hands
+    for (int p = 0; p < 2; ++p)
+        for (std::size_t i = 0; i < 7; ++i)
+            if (a.players[p].hand[i].card_name != b.players[p].hand[i].card_name) same = false;
+    CHECK(same);
+}
+
+static void test_mulligan_and_bottom(const std::vector<card>& deck) {
+    std::cout << "mulligan / put_on_bottom\n";
+    Battle b;
+    start_battle(b, deck, deck, 42);
+    Player& p = b.players[0];
+
+    CHECK(mulligan(b, 0));
+    CHECK(p.hand.size() == 7 && p.library.size() == 33 && p.mulligans == 1);
+
+    // bad requests change nothing
+    CHECK(!put_on_bottom(b, 0, {}));        // wrong count
+    CHECK(!put_on_bottom(b, 0, {9}));       // out of range
+    CHECK(!put_on_bottom(b, 0, {0, 0}));    // wrong count and duplicate
+    CHECK(p.hand.size() == 7);
+
+    CHECK(mulligan(b, 0));                  // second mulligan: bottom 2
+    CHECK(!put_on_bottom(b, 0, {3, 3}));    // duplicate
+    const std::string card1 = p.hand[1].card_name;
+    const std::string card4 = p.hand[4].card_name;
+    const std::string card2 = p.hand[2].card_name;
+    CHECK(put_on_bottom(b, 0, {1, 4}));     // smallest first on purpose: the sort must handle it
+    CHECK(p.hand.size() == 5 && p.library.size() == 35);
+    CHECK(p.hand[1].card_name == card2);    // the card after index 1 moved into its place
+    const bool both_on_bottom =
+        (p.library[0].card_name == card1 && p.library[1].card_name == card4) ||
+        (p.library[0].card_name == card4 && p.library[1].card_name == card1);
+    CHECK(both_on_bottom);
+
+    CHECK(!mulligan(b, 5));                 // bad player index
+}
+
+static void test_keep_hand(const std::vector<card>& deck) {
+    std::cout << "keep_hand\n";
+    Battle b;
+    start_battle(b, deck, deck, 42);
+
+    CHECK(mulligan(b, 0));
+    CHECK(!keep_hand(b, 0));                // must bottom 1 card first
+    CHECK(put_on_bottom(b, 0, {0}));
+    CHECK(keep_hand(b, 0));
+    CHECK(b.step == turn_step::opening_hand);   // still waiting for player 1
+    CHECK(!keep_hand(b, 0));                // already kept
+    CHECK(!mulligan(b, 0));                 // keeping is final
+    CHECK(!keep_hand(b, 7));                // bad player index
+
+    CHECK(keep_hand(b, 1));                 // second keep starts the game
+    CHECK(b.step == turn_step::untap);
+    CHECK(b.turn_number == 1 && b.active_player == 0);
+    CHECK(!mulligan(b, 1));
+}
+
+static void test_opening_hand_guards(const std::vector<card>& deck) {
+    std::cout << "nothing else happens during opening_hand\n";
+    Battle b;
+    start_battle(b, deck, deck, 42);
+
+    advance_step(b);
+    CHECK(b.step == turn_step::opening_hand);   // can't skip the mulligan decisions
+
+    b.players[1].mana.red = 1;
+    const int bolt = put_in_hand(b, 1, find_card(deck, "Lightning Bolt"));
+    CHECK(!play_card(b, 1, bolt, {target{0, -1}}));
+    CHECK(b.players[0].life == 20);
+}
+
+static void test_turn_one(const std::vector<card>& deck) {
+    std::cout << "turn 1, lands and mana\n";
+    Battle b = started_battle(deck);
+    advance_to(b, turn_step::main1);
+    Player& p = b.players[0];
+    CHECK(p.hand.size() == 7);              // the first player doesn't draw on turn 1
+
+    const int forest = put_in_hand(b, 0, find_card(deck, "Forest"));
+    CHECK(play_card(b, 0, forest));
+    const int mountain = put_in_hand(b, 0, find_card(deck, "Mountain"));
+    CHECK(!play_card(b, 0, mountain));      // one land per turn
+
+    const int land_index = static_cast<int>(p.battlefield.size()) - 1;
+    CHECK(tap_for_mana(b, 0, land_index));
+    CHECK(p.mana.green == 1);
+    CHECK(!tap_for_mana(b, 0, land_index)); // already tapped
+
+    advance_step(b);
+    CHECK(p.mana.green == 0);               // mana empties between steps
+}
+
+static void test_lightning_bolt(const std::vector<card>& deck) {
+    std::cout << "Lightning Bolt\n";
+    Battle b = started_battle(deck);
+    advance_to(b, turn_step::main1);
+    const card bolt = find_card(deck, "Lightning Bolt");
+
+    b.players[0].mana.red = 1;
+    CHECK(play_card(b, 0, put_in_hand(b, 0, bolt), {target{1, -1}}));
+    CHECK(b.players[1].life == 17);
+
+    const int bear = put_on_battlefield(b, 1, find_card(deck, "Grizzly Bear"));
+    b.players[0].mana.red = 1;
+    CHECK(play_card(b, 0, put_in_hand(b, 0, bolt), {target{1, bear}}));
+    CHECK(b.players[1].battlefield.empty());
+    CHECK(b.players[1].graveyard.size() == 1);
+
+    b.players[0].mana.red = 0;
+    CHECK(!play_card(b, 0, put_in_hand(b, 0, bolt), {target{1, -1}}));   // no mana
+    b.players[0].mana.red = 1;
+    CHECK(!play_card(b, 0, static_cast<int>(b.players[0].hand.size()) - 1, {}));   // no target
+}
+
+static void test_combat(const std::vector<card>& deck) {
+    std::cout << "combat\n";
+    const card bear = find_card(deck, "Grizzly Bear");
+
+    // blocked: the two bears trade
+    {
+        Battle b = started_battle(deck);
+        const int attacker = put_on_battlefield(b, 0, bear);
+        const int blocker  = put_on_battlefield(b, 1, bear);
+        advance_to(b, turn_step::declare_attackers);
+        CHECK(declare_attackers(b, {attacker}));
+        CHECK(!declare_attackers(b, {attacker}));   // only once per combat
+        advance_step(b);
+        CHECK(declare_blockers(b, {block{blocker, b.players[0].battlefield[attacker].id}}));
+        advance_step(b);                            // combat damage
+        CHECK(b.players[0].battlefield.empty());
+        CHECK(b.players[1].battlefield.empty());
+        CHECK(b.players[1].life == 20);
+    }
+    // unblocked: the defender takes the damage
+    {
+        Battle b = started_battle(deck);
+        const int attacker = put_on_battlefield(b, 0, bear);
+        advance_to(b, turn_step::declare_attackers);
+        CHECK(declare_attackers(b, {attacker}));
+        advance_step(b);
+        CHECK(declare_blockers(b, {}));
+        advance_step(b);
+        CHECK(b.players[1].life == 18);
+        CHECK(b.players[0].battlefield.size() == 1);
+    }
+    // summoning sickness: a creature that just arrived can't attack
+    {
+        Battle b = started_battle(deck);
+        const int attacker = put_on_battlefield(b, 0, bear);
+        b.players[0].battlefield[attacker].summoning_sick = true;
+        advance_to(b, turn_step::declare_attackers);
+        CHECK(!declare_attackers(b, {attacker}));
+    }
+}
+
+static void test_game_end(const std::vector<card>& deck) {
+    std::cout << "winning and losing\n";
+    {
+        Battle b = started_battle(deck);
+        b.players[1].library.clear();
+        advance_to(b, turn_step::game_over);    // player 1 draws from an empty library on turn 2
+        CHECK(b.step == turn_step::game_over);
+        CHECK(b.winner == 0);
+        CHECK(b.turn_number == 2);
+    }
+    {
+        Battle b = started_battle(deck);
+        b.players[0].life = 0;
+        b.players[1].life = 0;
+        check_state_based_actions(b);
+        CHECK(b.winner == draw_result);
+    }
+    {
+        Battle b = started_battle(deck);
+        b.players[1].life = 0;
+        check_state_based_actions(b);
+        CHECK(b.winner == 0);
+        advance_step(b);
+        CHECK(b.step == turn_step::game_over);   // nothing moves after the game ends
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Keywords: one fight = player 0 attacks with one creature, player 1 maybe blocks.
+// ---------------------------------------------------------------------------
+
+struct fight_setup {
+    const card* blocker = nullptr;   // nullptr = no block
+    int blocker_damage = 0;          // damage already on the blocker before combat
+    bool remove_blocker = false;     // destroy the blocker after blocks, before damage
+};
+
+// Runs one combat up to and including combat damage, then returns the battle.
+static Battle fight(const std::vector<card>& deck, const card& attacker, fight_setup setup = {}) {
+    Battle b = started_battle(deck);
+    const int a = put_on_battlefield(b, 0, attacker);
+    const int bl = setup.blocker ? put_on_battlefield(b, 1, *setup.blocker) : -1;
+
+    advance_to(b, turn_step::declare_attackers);
+    CHECK(declare_attackers(b, {a}));
+    advance_step(b);                                        // declare blockers
+    if (setup.blocker) {
+        b.players[1].battlefield[bl].damage_marked = setup.blocker_damage;
+        CHECK(declare_blockers(b, {block{bl, b.players[0].battlefield[a].id}}));
+        if (setup.remove_blocker) {
+            b.players[1].battlefield[bl].destroyed = true;
+            check_state_based_actions(b);
+        }
+    } else {
+        CHECK(declare_blockers(b, {}));
+    }
+    advance_step(b);                                        // combat damage
+    return b;
+}
+
+static bool on_battlefield(const Player& p, const std::string& name) {
+    for (const permanent& perm : p.battlefield)
+        if (perm.source.card_name == name) return true;
+    return false;
+}
+
+static void test_deathtouch(const std::vector<card>& deck, const std::vector<card>& all) {
+    std::cout << "deathtouch\n";
+    const card bear    = find_card(all, "Grizzly Bear");     // 2/2
+    const card adder   = find_card(all, "Mire Adder");       // 1/1 deathtouch
+    const card charger = find_card(all, "Tusked Charger");   // 5/4 trample
+
+    {   // a deathtouch blocker kills the attacker, and dies itself
+        Battle b = fight(deck, bear, {&adder});
+        CHECK(!on_battlefield(b.players[0], "Grizzly Bear"));
+        CHECK(!on_battlefield(b.players[1], "Mire Adder"));
+        CHECK(b.players[1].life == 20);
+    }
+    {   // a 1/1 deathtouch attacker kills a 5/4 blocker with just 1 damage
+        Battle b = fight(deck, adder, {&charger});
+        CHECK(!on_battlefield(b.players[1], "Tusked Charger"));
+        CHECK(!on_battlefield(b.players[0], "Mire Adder"));
+    }
+    {   // unblocked: deathtouch does nothing special to a player
+        Battle b = fight(deck, adder);
+        CHECK(b.players[1].life == 19);
+        CHECK(on_battlefield(b.players[0], "Mire Adder"));
+    }
+    {   // 0 damage from a deathtouch source doesn't kill
+        Battle b = started_battle(deck);
+        const int c = put_on_battlefield(b, 1, charger);
+        mark_damage(b, target{1, c}, 0, true);
+        check_state_based_actions(b);
+        CHECK(on_battlefield(b.players[1], "Tusked Charger"));
+    }
+    {   // ordinary damage still needs to reach toughness
+        Battle b = started_battle(deck);
+        const int c = put_on_battlefield(b, 1, charger);
+        mark_damage(b, target{1, c}, 3);
+        check_state_based_actions(b);
+        CHECK(on_battlefield(b.players[1], "Tusked Charger"));
+    }
+}
+
+static void test_trample(const std::vector<card>& deck, const std::vector<card>& all) {
+    std::cout << "trample\n";
+    const card bear    = find_card(all, "Grizzly Bear");      // 2/2
+    const card charger = find_card(all, "Tusked Charger");    // 5/4 trample
+    const card brute   = find_card(all, "Venomhide Brute");   // 3/3 trample + deathtouch
+
+    {   // 5 power into a 2/2: 2 to the bear, 3 tramples over
+        Battle b = fight(deck, charger, {&bear});
+        CHECK(!on_battlefield(b.players[1], "Grizzly Bear"));
+        CHECK(b.players[1].life == 17);
+        CHECK(on_battlefield(b.players[0], "Tusked Charger"));   // took 2, toughness 4
+    }
+    {   // the blocker already has 1 damage: it only needs 1 more, so 4 trample over
+        fight_setup s;
+        s.blocker = &bear;
+        s.blocker_damage = 1;
+        Battle b = fight(deck, charger, s);
+        CHECK(!on_battlefield(b.players[1], "Grizzly Bear"));
+        CHECK(b.players[1].life == 16);
+    }
+    {   // the blocker is gone before damage: all 5 trample over
+        fight_setup s;
+        s.blocker = &bear;
+        s.remove_blocker = true;
+        Battle b = fight(deck, charger, s);
+        CHECK(b.players[1].life == 15);
+    }
+    {   // unblocked trampler: normal damage
+        Battle b = fight(deck, charger);
+        CHECK(b.players[1].life == 15);
+    }
+    {   // trample + deathtouch: 1 is lethal, so 1 to the 5/4 and 2 trample over
+        Battle b = fight(deck, brute, {&charger});
+        CHECK(!on_battlefield(b.players[1], "Tusked Charger"));
+        CHECK(b.players[1].life == 18);
+        CHECK(!on_battlefield(b.players[0], "Venomhide Brute"));   // took 5
+    }
+    {   // without trample, a removed blocker means no damage at all
+        fight_setup s;
+        s.blocker = &charger;
+        s.remove_blocker = true;
+        Battle b = fight(deck, bear, s);
+        CHECK(b.players[1].life == 20);
+    }
+}
+
+int main() {
+    std::vector<card> deck;
+    std::vector<card> all;   // every card, for tests that use cards not in the deck
+    try {
+        deck = load_deck(database, deck_name);
+        all = load_all_cards(database);
+    } catch (const std::exception& e) {
+        std::cout << "Could not load " << database << ": " << e.what()
+                  << "\n(Run the tests from the card-game folder, after building cards.db.)\n";
+        return 1;
+    }
+
+    try {
+        test_load_deck(deck);
+        test_start_battle(deck);
+        test_mulligan_and_bottom(deck);
+        test_keep_hand(deck);
+        test_opening_hand_guards(deck);
+        test_turn_one(deck);
+        test_lightning_bolt(deck);
+        test_combat(deck);
+        test_deathtouch(deck, all);
+        test_trample(deck, all);
+        test_game_end(deck);
+    } catch (const std::exception& e) {
+        std::cout << "  FAIL  a test threw: " << e.what() << "\n";
+        ++failed;
+    }
+
+    std::cout << "\n" << passed << " passed, " << failed << " failed\n";
+    return failed == 0 ? 0 : 1;
+}

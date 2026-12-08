@@ -114,6 +114,26 @@ INSERT INTO card_types VALUES (7, 'Instant');
 INSERT INTO card_effects (card_id, position, event, action, amount, target) VALUES (7, 1, 'cast', 'destroy', 0, 'creature');
 INSERT INTO card_effects (card_id, position, event, action, amount, target) VALUES (7, 2, 'cast', 'damage', 2, 'you');
 
+-- Tusked Charger: {3}{G}{G} Creature 5/4, trample
+INSERT INTO cards (id, name, mana_cost, rules_text, power, toughness)
+    VALUES (8, 'Tusked Charger', '{3}{G}{G}', 'Trample', 5, 4);
+INSERT INTO card_types VALUES (8, 'Creature');
+INSERT INTO card_keywords VALUES (8, 'trample');
+
+-- Mire Adder: {1}{G} Creature 1/1, deathtouch
+INSERT INTO cards (id, name, mana_cost, rules_text, power, toughness)
+    VALUES (9, 'Mire Adder', '{1}{G}', 'Deathtouch', 1, 1);
+INSERT INTO card_types VALUES (9, 'Creature');
+INSERT INTO card_keywords VALUES (9, 'deathtouch');
+
+-- Venomhide Brute: {2}{G}{G} Creature 3/3, trample and deathtouch
+-- (with both, 1 damage is enough for each blocker, so the rest tramples over)
+INSERT INTO cards (id, name, mana_cost, rules_text, power, toughness)
+    VALUES (10, 'Venomhide Brute', '{2}{G}{G}', 'Trample, deathtouch', 3, 3);
+INSERT INTO card_types VALUES (10, 'Creature');
+INSERT INTO card_keywords VALUES (10, 'trample');
+INSERT INTO card_keywords VALUES (10, 'deathtouch');
+
 --Swamo: 
 
 

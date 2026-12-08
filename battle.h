@@ -4,6 +4,8 @@
 #include <random>
 
 constexpr int opening_hand_size = 7;
+constexpr int max_hand_size = 7;
+
 
 enum class turn_step {
     opening_hand,
@@ -44,6 +46,9 @@ bool mulligan(Battle& b, int player_index);
 bool put_on_bottom(Battle& b, int player_index, std::vector<int> hand_indexes);
 bool tap_for_mana (Battle& b, int player_index, int permanent_index);
 permanent* find_permanent(Battle& b, int id);   // nullptr if nothing has that id (it left the battlefield)
-void mark_damage(Battle& b, const target& t, int amount);
+// deathtouch = the damage comes from a deathtouch source (any amount kills a creature)
+void mark_damage(Battle& b, const target& t, int amount, bool deathtouch = false);
 int current_power(const Battle& b, const permanent& p);
 int current_toughness(const Battle& b, const permanent& p);
+bool discard_to_hand_size(Battle& b, std::vector<int> hand_indexes);
+

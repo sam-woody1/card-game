@@ -111,7 +111,8 @@ void check_state_based_actions(Battle& b){
         for(std::size_t j = 0; j < p.battlefield.size(); ){
             const permanent& perm = p.battlefield[j];
             const bool is_creature = perm.source.has_type(card_type::creature);
-            const bool lethal = is_creature && perm.damage_marked >= current_toughness(b, perm);
+            const bool lethal = is_creature &&
+                (perm.damage_marked >= current_toughness(b, perm) || perm.hit_by_deathtouch);
             if (lethal || perm.destroyed) {
                 p.graveyard.push_back(perm.source);
                 p.battlefield.erase(p.battlefield.begin() + j);
@@ -138,15 +139,12 @@ static void draw_step(Battle& b) {
     check_state_based_actions(b);
 }
 
+// Discarding down to max_hand_size is the player's choice: see discard_to_hand_size.
 static void cleanup_step(Battle& b){
-    Player& p = b.players[b.active_player];
-    while (p.hand.size() > 7){
-        p.graveyard.push_back(p.hand.back());
-        p.hand.pop_back();
-    }
     for (Player& pl : b.players)
         for(permanent& c : pl.battlefield){
             c.damage_marked = 0;
+            c.hit_by_deathtouch = false;
             c.power_bonus = 0;
             c.toughness_bonus = 0;
         }
@@ -170,10 +168,12 @@ static bool is_choosing_hand(const Battle& b, int player_index){
     return true;
 }
 
+
 void advance_step(Battle& b){
     // opening_hand ends only through keep_hand, never by advancing
     if(b.step == turn_step::game_over || b.step == turn_step::opening_hand) return;
-
+    // cleanup waits until the active player has discarded down to max_hand_size
+    if(b.step == turn_step::cleanup && b.players[b.active_player].hand.size() > static_cast<std::size_t>(max_hand_size)) return;
     for(Player& p : b.players) p.mana = mana_pool{};
 
     if(b.step == turn_step::cleanup){
@@ -224,11 +224,16 @@ permanent* find_permanent(Battle& b, int id){
     return nullptr;
 }
 
-void mark_damage(Battle& b, const target& t, int amount) {
+void mark_damage(Battle& b, const target& t, int amount, bool deathtouch) {
     if (amount <= 0) return;    // negative power deals no damage (it never heals)
     Player& p = b.players[t.player_index];
-    if (t.permanent_index == -1) lose_life(p, amount);
-    else p.battlefield[t.permanent_index].damage_marked += amount;
+    if (t.permanent_index == -1) {
+        lose_life(p, amount);   // deathtouch only matters for creatures
+    } else {
+        permanent& perm = p.battlefield[t.permanent_index];
+        perm.damage_marked += amount;
+        if (deathtouch) perm.hit_by_deathtouch = true;
+    }
 }
 
 int current_power(const Battle& b, const permanent& p){
@@ -250,6 +255,30 @@ bool mulligan(Battle& b, int player_index){
     shuffle_library(b, p);
     draw_cards(p, opening_hand_size);
     p.mulligans += 1;
+    return true;
+}
+bool discard_to_hand_size(Battle& b, std::vector<int> hand_indexes){
+    if(b.step != turn_step::cleanup) return false;
+    Player& p = b.players[b.active_player];
+    if(p.hand.size() <= static_cast<std::size_t>(max_hand_size)) return false;   // nothing to discard
+    const std::size_t extra = p.hand.size() - max_hand_size;
+    if(hand_indexes.size() != extra) return false;   // must discard exactly the extra cards
+
+    for (int index : hand_indexes) {
+        if(index < 0 || static_cast<std::size_t>(index) >= p.hand.size()) return false;
+    }
+
+    for(std::size_t i = 0; i < hand_indexes.size(); ++i)
+        for (std::size_t j = 0; j < i; ++j)
+            if (hand_indexes[i] == hand_indexes[j]) return false; 
+
+    std::sort(hand_indexes.begin(), hand_indexes.end(), std::greater<int>());
+
+    for (int index : hand_indexes) {
+        card c = p.hand[index];
+        p.hand.erase(p.hand.begin() + index);
+        p.graveyard.push_back(c);   // end of the vector = top of the graveyard
+    }
     return true;
 }
 
@@ -288,3 +317,4 @@ bool keep_hand(Battle& b, int player_index){
     }
     return true;
 }
+

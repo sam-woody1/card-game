@@ -123,7 +123,18 @@ static bool do_main_phase(Battle& b){
     return true;
 }
 
+static bool anyone_can_attack(const Battle& b){
+    for(const permanent& perm : b.players[b.active_player].battlefield)
+        if(can_attack(perm)) return true;
+    return false;
+}
+
 static bool do_attacks(Battle& b){
+    if(!anyone_can_attack(b)){       // nothing can attack: don't ask
+        advance_step(b);
+        return true;
+    }
+    show_board(b, b.active_player);
     std::cout << "How many attackers? (0 = no attack) ";
     int count;
     if(!read_int(count)) return false;
@@ -139,6 +150,29 @@ static bool do_attacks(Battle& b){
     // only move on if it worked; otherwise the loop asks again
     if(declare_attackers(b, attackers)) advance_step(b);
     else std::cout << "Can't attack with those.\n";
+    return true;
+}
+
+// Cleanup: if the active player has too many cards, they choose what to discard.
+static bool do_discard(Battle& b){
+    const Player& p = b.players[b.active_player];
+    if(p.hand.size() <= static_cast<std::size_t>(max_hand_size)){
+        advance_step(b);             // nothing to discard
+        return true;
+    }
+    const std::size_t extra = p.hand.size() - static_cast<std::size_t>(max_hand_size);
+    std::cout << "\nPlayer " << b.active_player << ", you have " << p.hand.size()
+              << " cards. Discard " << extra << ":\n";
+    show_hand(p);
+
+    std::vector<int> picks;
+    for(std::size_t i = 0; i < extra; ++i){
+        int index;
+        if(!read_int(index)) return false;
+        picks.push_back(index);
+    }
+    // on success the hand is now small enough, and the next pass of the loop advances
+    if(!discard_to_hand_size(b, picks)) std::cout << "Invalid choice, try again.\n";
     return true;
 }
 
@@ -212,7 +246,7 @@ int main(){
                     std::cout << "Choose " << b.players[player].mulligans << " card(s) to put on the bottom:\n";
                     for(int i = 0; i < b.players[player].mulligans; ++i){
                         int index;
-                        std::cin >> index;
+                        if(!read_int(index)) return 1;   // asks again if they type a letter
                         picks.push_back(index);
                     }
                     if(!put_on_bottom(b, player, picks)){
@@ -233,11 +267,13 @@ int main(){
                 ok = do_main_phase(b);
                 break;
             case turn_step::declare_attackers:
-                show_board(b, b.active_player);
-                ok = do_attacks(b);
+                ok = do_attacks(b);  // shows the board itself, if anything can attack
                 break;
             case turn_step::declare_blockers:
                 ok = do_blocks(b);   // shows the board itself, for the defender
+                break;
+            case turn_step::cleanup:
+                ok = do_discard(b);  // advance_step won't leave cleanup until the hand is small enough
                 break;
             default:                 // no decision needed in this step
                 advance_step(b);

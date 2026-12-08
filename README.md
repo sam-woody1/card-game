@@ -18,13 +18,39 @@ effects.h -> effects.cpp : what each effect action does (damage, draw, gain_life
 
 combat.h -> combat.cpp : attacking, blocking, combat damage
 
-cards.sql : the source of truth for every card and deck (schema + all cards + all decks). Edit this, not cards.db, then rebuild:
+cards.sql : the source of truth for every card and deck (schema + all cards + all decks).
+Edit this, never cards.db. cards.db is generated from it and is not committed to git.
 
-    .\sqlite3.exe -bail cards.db ".read cards.sql"
+tests/tests.cpp : automated tests for the engine
 
-Build:
+## Setup and build
 
-    g++ -std=c++17 main.cpp battle.cpp player.cpp cards.cpp mana.cpp effects.cpp combat.cpp sqlite3.o -o card-game.exe
+Run everything from the card-game folder.
+
+1. Compile SQLite once (it's C, so `gcc`, not `g++`). This makes sqlite3.o:
+
+       gcc -c sqlite3.c -o sqlite3.o
+
+2. Build cards.db from cards.sql. Do this again every time you edit cards.sql.
+   This needs sqlite3.exe (the SQLite command-line tool). It isn't committed,
+   because .gitignore skips *.exe; on a new machine, get it from the
+   "sqlite-tools" download on sqlite.org.
+
+       .\sqlite3.exe -bail cards.db ".read cards.sql"
+
+3. Build the game:
+
+       g++ -std=c++17 main.cpp battle.cpp player.cpp cards.cpp mana.cpp effects.cpp combat.cpp sqlite3.o -o card-game.exe
+
+## Tests
+
+Build and run the tests after every change to the engine:
+
+    g++ -std=c++17 -I . tests/tests.cpp battle.cpp player.cpp cards.cpp mana.cpp effects.cpp combat.cpp sqlite3.o -o tests/tests.exe
+    .\tests\tests.exe
+
+It prints any failing check with its line number, then "N passed, M failed".
+To add a test, write a new `test_...` function in tests/tests.cpp and call it from `main`.
 
 ## Decks
 
@@ -62,7 +88,7 @@ Library order: `library.back()` is the top (`Draw_card` takes from there),
 ## Status
 
 Working: casting, lands and mana, damage/draw/gain_life/destroy effects,
-combat with flying/haste/vigilance, state-based actions, deck loading,
+combat with flying/haste/vigilance/trample/deathtouch, state-based actions, deck loading,
 shuffle and draw, mulligan, put_on_bottom and keep_hand, and a playable
 two-player text game in main.cpp.
 
@@ -76,11 +102,11 @@ Both players share the keyboard.
 - Targets: player (0 or 1), then permanent index (-1 = the player)
 - Attacking: how many attackers, then their battlefield indexes (0 = no attack)
 - Blocking: how many blockers, then for each: your blocker's index, the attacker's index
+- End of turn: with more than 7 cards in hand, type the indexes of the cards to discard
 
 Only the active player acts in main phases (no instants on the opponent's turn yet).
 
 To do:
 - instants on the opponent's turn (priority)
 - `enters`/`dies`/`upkeep`/`attacks` triggers (loaded from the database but never fired yet)
-- trample and deathtouch (loaded but have no effect yet)
 

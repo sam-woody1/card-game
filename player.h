@@ -10,6 +10,7 @@ struct permanent{
     card source;              // the card this permanent is
     int id = 0;               // unique for the whole game; 0 = not assigned (see enter_battlefield)
     int damage_marked = 0;
+    bool hit_by_deathtouch = false;   // took damage from a deathtouch source this turn; reset at cleanup
     bool tapped = false;
     bool summoning_sick = true;
     bool destroyed = false;

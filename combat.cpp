@@ -1,6 +1,7 @@
 #include "combat.h"
+#include <algorithm>
 
-static bool can_attack(const permanent& perm){
+bool can_attack(const permanent& perm){
     if(!perm.source.has_type(card_type::creature)) return false;
     if(perm.tapped) return false; 
     if(perm.summoning_sick && !perm.source.has_keyword(keyword::haste)) return false;
@@ -83,22 +84,43 @@ void combat_damage_step(Battle& b){
     for (const permanent& attacker : attacking_player.battlefield){
         if (!attacker.attacking) continue;
         const int power = current_power(b, attacker);
+        const bool trample    = attacker.source.has_keyword(keyword::trample);
+        const bool deathtouch = attacker.source.has_keyword(keyword::deathtouch);
 
         if(!attacker.blocked){
             mark_damage(b, target{defender_side, -1}, power);
             continue;
         }
 
-        for(std::size_t j = 0; j < defending_player.battlefield.size(); ++j)
-            if (defending_player.battlefield[j].blocking_id == attacker.id)
-                mark_damage(b, target{defender_side, static_cast<int>(j)}, power);
+        // Blocked: give damage to the blockers. Without trample, it all goes to them.
+        // With trample, each blocker only gets lethal damage and the rest goes on.
+        int remaining = power;
+        for(std::size_t j = 0; j < defending_player.battlefield.size(); ++j){
+            const permanent& blocker = defending_player.battlefield[j];
+            if (blocker.blocking_id != attacker.id) continue;
+
+            int assign = remaining;
+            if (trample) {
+                // damage_marked here is only from before combat: attackers are dealt with first
+                int lethal = std::max(0, current_toughness(b, blocker) - blocker.damage_marked);
+                if (deathtouch) lethal = std::min(lethal, 1);   // with deathtouch, 1 is enough
+                assign = std::min(remaining, lethal);
+            }
+            mark_damage(b, target{defender_side, static_cast<int>(j)}, assign, deathtouch);
+            remaining -= assign;
+        }
+        // Whatever is left tramples over to the player. This is also everything
+        // if the blocker was removed before damage.
+        if (trample && remaining > 0)
+            mark_damage(b, target{defender_side, -1}, remaining);
     }
 
     for (const permanent& blocker : defending_player.battlefield){
-            if(blocker.blocking_id == -1) continue; 
+            if(blocker.blocking_id == -1) continue;
             const int slot = index_of(attacking_player, blocker.blocking_id);
             if(slot != -1)
-                mark_damage(b, target{attacker_side, slot}, current_power(b, blocker));
+                mark_damage(b, target{attacker_side, slot}, current_power(b, blocker),
+                            blocker.source.has_keyword(keyword::deathtouch));
 
         }
 
