@@ -28,6 +28,8 @@ struct Player {
 
     mana_pool mana;
     int lands_played_this_turn = 0;
+    int mulligans = 0;
+    bool kept_hand = false;     // true once this player keeps their opening hand
 
     std::vector<card> library;
     std::vector<card> hand;

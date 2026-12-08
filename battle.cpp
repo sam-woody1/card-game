@@ -2,6 +2,8 @@
 #include "effects.h"
 #include "player.h"
 #include "combat.h"
+#include <algorithm>
+#include <functional>
 
 static bool is_main_phase_of(const Battle& b, int player_index){
     return b.active_player == player_index &&
@@ -60,9 +62,21 @@ static bool cast_spell(Battle& b, int player_index, int hand_index, const std::v
     return true; 
 }
 
+// Shuffles the real library in place, using the battle's seeded generator.
+static void shuffle_library(Battle& b, Player& p){
+    std::shuffle(p.library.begin(), p.library.end(), b.rng);
+}
+
+static void draw_cards(Player& p, int count){
+    while (count > 0){
+        Draw_card(p);
+        count--;
+    }
+}
+
 bool play_card(Battle& b, int player_index, int hand_index, const std::vector<target>& targets){
 
-    if(b.step == turn_step::game_over) return false;
+    if(b.step == turn_step::game_over || b.step == turn_step::opening_hand) return false;
     if(player_index < 0 || player_index > 1) return false;
     Player& p = b.players[player_index];
     if(hand_index < 0 || static_cast<std::size_t>(hand_index) >= p.hand.size()) return false; 
@@ -149,8 +163,16 @@ static void enter_step (Battle& b){
     }
 }
 
+static bool is_choosing_hand(const Battle& b, int player_index){
+    if(b.step != turn_step::opening_hand) return false; 
+    if(player_index < 0 || player_index > 1) return false;
+    if(b.players[player_index].kept_hand) return false;
+    return true;
+}
+
 void advance_step(Battle& b){
-    if(b.step == turn_step::game_over) return; 
+    // opening_hand ends only through keep_hand, never by advancing
+    if(b.step == turn_step::game_over || b.step == turn_step::opening_hand) return;
 
     for(Player& p : b.players) p.mana = mana_pool{};
 
@@ -164,16 +186,21 @@ void advance_step(Battle& b){
     enter_step(b);
 }
 
-void start_battle(Battle& b){
-    b.active_player = 0; 
-    b.turn_number = 0; 
-    b.winner = -1; 
-    b.step = turn_step::untap;
-    enter_step(b);
+void start_battle(Battle& b, std::vector<card> deck0, std::vector<card> deck1, unsigned seed){
+    b = Battle{};
+    b.rng.seed(seed);
+    b.players[0].library = std::move(deck0);
+    b.players[1].library = std::move(deck1);
+    for (Player& p : b.players) {
+        shuffle_library(b, p);
+        draw_cards(p, opening_hand_size);
+    }
+    b.step = turn_step::opening_hand;
 }
 
 bool tap_for_mana(Battle& b, int player_index, int permanent_index){
-    if (player_index < 0 || player_index > 1) return false; 
+    if (b.step == turn_step::opening_hand) return false;
+    if (player_index < 0 || player_index > 1) return false;
     Player& p = b.players[player_index];
 
     if(permanent_index < 0 || 
@@ -212,4 +239,52 @@ int current_power(const Battle& b, const permanent& p){
 int current_toughness(const Battle& b, const permanent& p){
     (void)b;
     return p.source.toughness.value_or(0) + p.toughness_bonus;
+}
+
+bool mulligan(Battle& b, int player_index){
+    if(!is_choosing_hand(b, player_index)) return false;
+    Player& p = b.players[player_index];
+    if(p.mulligans >= opening_hand_size) return false; 
+    p.library.insert(p.library.end(), p.hand.begin(), p.hand.end());
+    p.hand.clear();
+    shuffle_library(b, p);
+    draw_cards(p, opening_hand_size);
+    p.mulligans += 1;
+    return true;
+}
+
+bool put_on_bottom(Battle& b, int player_index, std::vector<int> hand_indexes){
+    if(!is_choosing_hand(b, player_index)) return false;
+    Player& p = b.players[player_index];
+    if (hand_indexes.size() != static_cast<std::size_t>(p.mulligans)) return false; 
+    for (int index : hand_indexes) {
+        if(index < 0 || static_cast<std::size_t>(index) >= p.hand.size()) return false;
+    }
+
+    for(std::size_t i = 0; i < hand_indexes.size(); ++i)
+        for (std::size_t j = 0; j < i; ++j)
+            if (hand_indexes[i] == hand_indexes[j]) return false; 
+
+    std::sort(hand_indexes.begin(), hand_indexes.end(), std::greater<int>());
+
+    for (int index : hand_indexes) {
+        card c = p.hand[index];
+        p.hand.erase(p.hand.begin() + index);
+        p.library.insert(p.library.begin(), c);
+    }
+
+    return true;
+}
+
+bool keep_hand(Battle& b, int player_index){
+    if (!is_choosing_hand(b, player_index)) return false; 
+    Player& p = b.players[player_index];
+    const int required = opening_hand_size - p.mulligans;
+    if(p.hand.size() != static_cast<std::size_t>(required)) return false; 
+    p.kept_hand = true;
+    if (b.players[0].kept_hand && b.players[1].kept_hand){
+        b.step = turn_step::untap;
+        enter_step(b);
+    }
+    return true;
 }

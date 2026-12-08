@@ -1,8 +1,12 @@
 #pragma once
 
 #include "player.h"
+#include <random>
+
+constexpr int opening_hand_size = 7;
 
 enum class turn_step {
+    opening_hand,
     untap, upkeep, draw, 
     main1, 
     begin_combat, declare_attackers, declare_blockers, combat_damage, end_combat,
@@ -19,6 +23,7 @@ struct Battle {
     turn_step step = turn_step::untap;
     int winner = -1;          // index of the winning player, -1 if none yet, draw_result (-2) for a draw
     int next_permanent_id = 1;  // next id handed out by enter_battlefield
+    std::mt19937 rng;
 };
 
 constexpr int draw_result = -2;
@@ -33,7 +38,10 @@ void lose_game(Battle& b, int loser);
 void check_state_based_actions(Battle& b);   // players at 0 life lose, damaged creatures die
 bool play_card(Battle& b, int player_index, int hand_index,
                const std::vector<target>& targets = {});
-void start_battle(Battle& b);
+void start_battle(Battle& b, std::vector<card> deck0, std::vector<card> deck1, unsigned seed);
+bool keep_hand(Battle& b, int player_index);
+bool mulligan(Battle& b, int player_index);
+bool put_on_bottom(Battle& b, int player_index, std::vector<int> hand_indexes);
 bool tap_for_mana (Battle& b, int player_index, int permanent_index);
 permanent* find_permanent(Battle& b, int id);   // nullptr if nothing has that id (it left the battlefield)
 void mark_damage(Battle& b, const target& t, int amount);

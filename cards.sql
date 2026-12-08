@@ -2,6 +2,8 @@
 
 BEGIN TRANSACTION;
 
+DROP TABLE IF EXISTS decks_cards;
+DROP TABLE IF EXISTS decks;
 DROP TABLE IF EXISTS card_keywords;
 DROP TABLE IF EXISTS card_effects;
 DROP TABLE IF EXISTS card_types;
@@ -57,6 +59,18 @@ CREATE TABLE card_keywords (
     PRIMARY KEY (card_id, keyword)
 );
 
+CREATE TABLE decks (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL UNIQUE
+);
+
+--One row per card per deck + how many copies
+CREATE TABLE decks_cards (
+    deck_id INTEGER NOT NULL REFERENCES decks(id),
+    card_id INTEGER NOT NULL REFERENCES cards(id),
+    count INTEGER NOT NULL CHECK (count > 0),
+    PRIMARY KEY (deck_id, card_id)
+);
 -- ---------------------------------------------------------------------------
 -- Cards: keep each card's rows together.
 -- ---------------------------------------------------------------------------
@@ -100,4 +114,18 @@ INSERT INTO card_types VALUES (7, 'Instant');
 INSERT INTO card_effects (card_id, position, event, action, amount, target) VALUES (7, 1, 'cast', 'destroy', 0, 'creature');
 INSERT INTO card_effects (card_id, position, event, action, amount, target) VALUES (7, 2, 'cast', 'damage', 2, 'you');
 
+--Swamo: 
+
+
+-- ---------------------------------------------------------------------------
+-- Decks
+-- (SELECT id ...) looks the card up by name. A misspelled name gives NULL,
+-- and card_id is NOT NULL, so the rebuild stops with an error instead of
+-- silently leaving the card out.
+-- ---------------------------------------------------------------------------
+INSERT INTO decks VALUES (1, 'Red Green Starter');
+INSERT INTO decks_cards VALUES (1, (SELECT id FROM cards WHERE name = 'Mountain'),       10);
+INSERT INTO decks_cards VALUES (1, (SELECT id FROM cards WHERE name = 'Forest'),         10);
+INSERT INTO decks_cards VALUES (1, (SELECT id FROM cards WHERE name = 'Grizzly Bear'),   12);
+INSERT INTO decks_cards VALUES (1, (SELECT id FROM cards WHERE name = 'Lightning Bolt'),  8);
 COMMIT;

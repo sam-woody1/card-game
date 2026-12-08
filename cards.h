@@ -78,3 +78,4 @@ card load_card(const std::string& database_path,
 // Load every card in the database, ordered by id, using one connection.
 std::vector<card> load_all_cards(const std::string& database_path);
 
+std::vector<card> load_deck(const std::string& database_path, const std::string& deck_name);

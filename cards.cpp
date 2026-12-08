@@ -340,3 +340,50 @@ std::vector<card> load_all_cards(const std::string& database_path) {
     return cards;
 }
 
+
+std::vector<card> load_deck(const std::string& database_path, const std::string& deck_name){
+    // 1. Load (and validate) every card once, then index them by id.
+    std::unordered_map<int, card> card_by_id;
+    for (const card& c : load_all_cards(database_path)) {
+        card_by_id.emplace(c.id, c);
+    }
+
+    // 2. Open the database.
+    database_handle db = open_database(database_path);
+
+    // 3. Turn the deck's name into its id. The '?' is filled in by
+    //    sqlite3_bind_text, so a name with a quote in it can't break the SQL.
+    statement_handle deck_query = prepare(db.get(), "SELECT id FROM decks WHERE name = ?;");
+    check(db.get(), sqlite3_bind_text(deck_query.get(), 1, deck_name.c_str(), -1, SQLITE_TRANSIENT));
+    if (!next_row(db.get(), deck_query.get())) {
+        throw std::runtime_error("Deck not found: " + deck_name);
+    }
+    const int deck_id = sqlite3_column_int(deck_query.get(), 0);
+
+    // 4. Read the deck list: one row per card, with how many copies.
+    statement_handle list_query = prepare(db.get(),
+        "SELECT card_id, count FROM decks_cards WHERE deck_id = ? ORDER BY card_id;");
+    check(db.get(), sqlite3_bind_int(list_query.get(), 1, deck_id));
+
+    // 5. Add 'count' copies of each card.
+    std::vector<card> deck;
+    while (next_row(db.get(), list_query.get())) {
+        const int card_id = sqlite3_column_int(list_query.get(), 0);
+        const int count   = sqlite3_column_int(list_query.get(), 1);
+
+        const auto found = card_by_id.find(card_id);
+        if (found == card_by_id.end()) {
+            throw std::runtime_error(deck_name + ": lists card_id " + std::to_string(card_id)
+                                     + ", but no card has that id");
+        }
+        for (int i = 0; i < count; ++i) {
+            deck.push_back(found->second);
+        }
+    }
+
+    // 6. A deck with no cards is a mistake in cards.sql.
+    if (deck.empty()) {
+        throw std::runtime_error(deck_name + ": deck has no cards");
+    }
+    return deck;
+}
