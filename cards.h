@@ -61,6 +61,13 @@ struct card{
         return std::find(types.begin(), types.end(), t) != types.end();
     }
 
+    // Cast and then stays on the battlefield. Lands are left out on purpose:
+    // they are played, not cast.
+    bool is_permanent() const {
+        return has_type(card_type::creature) || has_type(card_type::artifact) ||
+               has_type(card_type::enchantment);
+    }
+
     std::vector<effect> effects;    // what the card does, in order (from card_effects)
     std::vector<keyword> keywords;  // flying, haste... (from card_keywords)
 

@@ -408,6 +408,234 @@ static void test_trample(const std::vector<card>& deck, const std::vector<card>&
     }
 }
 
+// 'enters' effects fire when a permanent enters, using targets chosen at cast time.
+static void test_enters(const std::vector<card>& deck, const std::vector<card>& all) {
+    std::cout << "Enters the battlefield\n";
+    const card whelp  = find_card(all, "Ember Whelp");      // {2}{R}: 2 damage to any target
+    const card sprite = find_card(all, "Curious Sprite");   // {1}{U}: draw a card
+    const card warden = find_card(all, "Hearth Warden");    // {2}{W}: gain 3 life
+    const card bear   = find_card(deck, "Grizzly Bear");
+
+    // targets: only the 'enters' effects of a permanent ask for one
+    CHECK(targets_needed(whelp).size() == 1);
+    CHECK(targets_needed(sprite).empty());
+    CHECK(targets_needed(bear).empty());
+
+    {   // draw: the Sprite leaves the hand and a card comes in, so the hand size stays the same
+        Battle b = started_battle(deck);
+        advance_to(b, turn_step::main1);
+        Player& p = b.players[0];
+        const int index = put_in_hand(b, 0, sprite);
+        const std::size_t hand = p.hand.size(), library = p.library.size();
+        p.mana.blue = 2;
+        CHECK(play_card(b, 0, index, {}));
+        CHECK(p.hand.size() == hand);
+        CHECK(p.library.size() == library - 1);
+        CHECK(on_battlefield(p, "Curious Sprite"));
+    }
+    {   // gain life
+        Battle b = started_battle(deck);
+        advance_to(b, turn_step::main1);
+        b.players[0].mana.white = 3;
+        CHECK(play_card(b, 0, put_in_hand(b, 0, warden), {}));
+        CHECK(b.players[0].life == 23);
+    }
+    {   // targeted at a player
+        Battle b = started_battle(deck);
+        advance_to(b, turn_step::main1);
+        b.players[0].mana.red = 3;
+        CHECK(play_card(b, 0, put_in_hand(b, 0, whelp), {target{1, -1}}));
+        CHECK(b.players[1].life == 18);
+        CHECK(on_battlefield(b.players[0], "Ember Whelp"));
+    }
+    {   // targeted at a creature: kills the bear
+        Battle b = started_battle(deck);
+        advance_to(b, turn_step::main1);
+        const int target_bear = put_on_battlefield(b, 1, bear);
+        b.players[0].mana.red = 3;
+        CHECK(play_card(b, 0, put_in_hand(b, 0, whelp), {target{1, target_bear}}));
+        CHECK(!on_battlefield(b.players[1], "Grizzly Bear"));
+        CHECK(b.players[1].graveyard.size() == 1);
+        CHECK(on_battlefield(b.players[0], "Ember Whelp"));
+    }
+    {   // no target: refused BEFORE paying, so the Whelp stays in hand and the mana stays in the pool
+        Battle b = started_battle(deck);
+        advance_to(b, turn_step::main1);
+        const int index = put_in_hand(b, 0, whelp);
+        const std::size_t hand = b.players[0].hand.size();
+        b.players[0].mana.red = 3;
+        CHECK(!play_card(b, 0, index, {}));
+        CHECK(b.players[0].hand.size() == hand);
+        CHECK(b.players[0].mana.red == 3);
+        CHECK(!on_battlefield(b.players[0], "Ember Whelp"));
+    }
+    {   // a plain creature still casts with no targets
+        Battle b = started_battle(deck);
+        advance_to(b, turn_step::main1);
+        b.players[0].mana.green = 2;
+        CHECK(play_card(b, 0, put_in_hand(b, 0, bear), {}));
+        CHECK(on_battlefield(b.players[0], "Grizzly Bear"));
+    }
+}
+
+// Cleanup waits until the active player discards down to max_hand_size, and they choose which cards.
+static void test_discard(const std::vector<card>& deck) {
+    std::cout << "Discard to hand size\n";
+    const card forest = find_card(deck, "Forest");
+
+    Battle b = started_battle(deck);                  // player 0 keeps 7, no draw on turn 1
+    const std::vector<card> kept = b.players[0].hand; // the 7 we expect to still have afterwards
+    for (int i = 0; i < 3; ++i) put_in_hand(b, 0, forest);   // 10 cards: indexes 7, 8, 9 are the extras
+    advance_to(b, turn_step::cleanup);
+    CHECK(b.step == turn_step::cleanup);
+    advance_step(b);
+    CHECK(b.step == turn_step::cleanup);              // can't leave cleanup holding 10
+
+    // refused, and the hand is left alone
+    CHECK(!discard_to_hand_size(b, {7, 8}));          // must be exactly 3
+    CHECK(!discard_to_hand_size(b, {7, 8, 9, 0}));
+    CHECK(!discard_to_hand_size(b, {7, 7, 8}));       // duplicate
+    CHECK(!discard_to_hand_size(b, {7, 8, 99}));      // out of range
+    CHECK(!discard_to_hand_size(b, {7, 8, -1}));
+    CHECK(b.players[0].hand.size() == 10);
+    CHECK(b.players[0].graveyard.empty());
+
+    // out of order on purpose: erasing must still remove exactly these three
+    CHECK(discard_to_hand_size(b, {8, 7, 9}));
+    CHECK(b.players[0].hand.size() == 7);
+    CHECK(b.players[0].graveyard.size() == 3);
+    bool same = b.players[0].hand.size() == kept.size();
+    for (std::size_t i = 0; same && i < kept.size(); ++i)
+        same = b.players[0].hand[i].card_name == kept[i].card_name;
+    CHECK(same);                                      // the original 7, in their original order
+    for (const card& c : b.players[0].graveyard) CHECK(c.card_name == "Forest");
+
+    CHECK(!discard_to_hand_size(b, {0}));             // nothing left to discard
+    advance_step(b);
+    CHECK(b.step == turn_step::untap && b.active_player == 1);
+
+    // only during cleanup
+    Battle c = started_battle(deck);
+    advance_to(c, turn_step::main1);
+    for (int i = 0; i < 3; ++i) put_in_hand(c, 0, forest);
+    CHECK(!discard_to_hand_size(c, {7, 8, 9}));
+    CHECK(c.players[0].hand.size() == 10);
+}
+
+// 'upkeep' effects fire for the active player's permanents only.
+static void test_upkeep(const std::vector<card>& deck, const std::vector<card>& all) {
+    std::cout << "Upkeep\n";
+    const card owl = find_card(all, "Scholar Owl");   // upkeep: draw a card
+
+    {   // your own Owl: draw 1 when your upkeep starts
+        Battle b = started_battle(deck);               // turn 1, player 0, untap
+        put_on_battlefield(b, 0, owl);
+        const std::size_t hand = b.players[0].hand.size();
+        advance_step(b);                               // untap -> upkeep
+        CHECK(b.step == turn_step::upkeep);
+        CHECK(b.players[0].hand.size() == hand + 1);
+    }
+    {   // the opponent's Owl does nothing on your upkeep
+        Battle b = started_battle(deck);
+        put_on_battlefield(b, 1, owl);
+        const std::size_t hand0 = b.players[0].hand.size(), hand1 = b.players[1].hand.size();
+        advance_step(b);
+        CHECK(b.players[0].hand.size() == hand0);
+        CHECK(b.players[1].hand.size() == hand1);
+    }
+}
+
+// 'dies' effects fire when a creature goes from the battlefield to the graveyard, however it happens.
+static void test_dies(const std::vector<card>& deck, const std::vector<card>& all) {
+    std::cout << "Dies\n";
+    const card hound = find_card(all, "Ashen Hound");   // dies: 1 damage to each opponent
+    const card bear  = find_card(deck, "Grizzly Bear");
+    const card bolt  = find_card(deck, "Lightning Bolt");
+    const card grasp = find_card(all, "Infernal Grasp");
+
+    {   // Bolt: the trigger hits the HOUND's controller's opponent (player 1), not the caster's
+        Battle b = started_battle(deck);
+        advance_to(b, turn_step::main1);
+        const int h = put_on_battlefield(b, 0, hound);
+        b.players[1].mana.red = 1;
+        CHECK(play_card(b, 1, put_in_hand(b, 1, bolt), {target{0, h}}));
+        CHECK(!on_battlefield(b.players[0], "Ashen Hound"));
+        CHECK(b.players[1].life == 19);
+        CHECK(b.players[0].life == 20);
+    }
+    {   // destroy counts as dying too: 2 from Grasp itself, 1 from the trigger
+        Battle b = started_battle(deck);
+        advance_to(b, turn_step::main1);
+        const int h = put_on_battlefield(b, 0, hound);
+        b.players[1].mana.black = 2;
+        CHECK(play_card(b, 1, put_in_hand(b, 1, grasp), {target{0, h}}));
+        CHECK(!on_battlefield(b.players[0], "Ashen Hound"));
+        CHECK(b.players[1].life == 17);
+    }
+    {   // combat: the Hound and a blocking bear trade; only the Hound triggers
+        Battle b = fight(deck, hound, fight_setup{&bear});
+        CHECK(!on_battlefield(b.players[0], "Ashen Hound"));
+        CHECK(!on_battlefield(b.players[1], "Grizzly Bear"));
+        CHECK(b.players[1].life == 19);
+        CHECK(b.players[0].life == 20);
+    }
+    {   // a creature with no dies effect changes nothing
+        Battle b = fight(deck, bear, fight_setup{&bear});
+        CHECK(b.players[0].battlefield.empty() && b.players[1].battlefield.empty());
+        CHECK(b.players[0].life == 20 && b.players[1].life == 20);
+    }
+    {   // chain: a dies effect kills another creature, whose own dies effect then fires
+        card husk = hound;                             // test-only variant: 1 damage to each creature
+        husk.card_name = "Husk";
+        husk.effects[0].target = target_kind::each_creature;
+        Battle b = started_battle(deck);
+        advance_to(b, turn_step::main1);
+        const int first = put_on_battlefield(b, 0, husk);
+        put_on_battlefield(b, 1, husk);                // also dies to the first one's trigger
+        put_on_battlefield(b, 1, hound);               // 2/1: dies too, then hits player 0
+        put_on_battlefield(b, 0, bear);                // 2/2: takes 1 + 1 from both Husks, dies
+        b.players[1].mana.red = 1;
+        CHECK(play_card(b, 1, put_in_hand(b, 1, bolt), {target{0, first}}));
+        CHECK(b.players[0].battlefield.empty());
+        CHECK(b.players[1].battlefield.empty());
+        CHECK(b.players[0].life == 19);                // only the Hound hits a player
+        CHECK(b.step == turn_step::main1);             // still going, not stuck or over
+    }
+}
+
+// 'attacks' effects fire when the attack is declared, before any combat damage.
+static void test_attacks(const std::vector<card>& deck, const std::vector<card>& all) {
+    std::cout << "Attacks\n";
+    const card boar = find_card(all, "Raging Boar");   // attacks: 1 damage to each opponent
+
+    {   // fires at declare_attackers, then combat damage follows
+        Battle b = started_battle(deck);
+        const int a = put_on_battlefield(b, 0, boar);
+        advance_to(b, turn_step::declare_attackers);
+        CHECK(declare_attackers(b, {a}));
+        CHECK(b.players[1].life == 19);
+        advance_step(b);                               // declare blockers
+        CHECK(declare_blockers(b, {}));
+        advance_step(b);                               // combat damage: 3 more
+        CHECK(b.players[1].life == 16);
+    }
+    {   // not attacking: nothing
+        Battle b = started_battle(deck);
+        put_on_battlefield(b, 0, boar);
+        advance_to(b, turn_step::declare_attackers);
+        CHECK(declare_attackers(b, {}));
+        CHECK(b.players[1].life == 20);
+    }
+    {   // a refused attack (same creature twice) triggers nothing
+        Battle b = started_battle(deck);
+        const int a = put_on_battlefield(b, 0, boar);
+        advance_to(b, turn_step::declare_attackers);
+        CHECK(!declare_attackers(b, {a, a}));
+        CHECK(b.players[1].life == 20);
+        CHECK(!b.players[0].battlefield[a].attacking);
+    }
+}
+
 int main() {
     std::vector<card> deck;
     std::vector<card> all;   // every card, for tests that use cards not in the deck
@@ -431,6 +659,11 @@ int main() {
         test_combat(deck);
         test_deathtouch(deck, all);
         test_trample(deck, all);
+        test_discard(deck);
+        test_enters(deck, all);
+        test_upkeep(deck, all);
+        test_dies(deck, all);
+        test_attacks(deck, all);
         test_game_end(deck);
     } catch (const std::exception& e) {
         std::cout << "  FAIL  a test threw: " << e.what() << "\n";

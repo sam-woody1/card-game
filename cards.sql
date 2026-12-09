@@ -134,7 +134,59 @@ INSERT INTO card_types VALUES (10, 'Creature');
 INSERT INTO card_keywords VALUES (10, 'trample');
 INSERT INTO card_keywords VALUES (10, 'deathtouch');
 
---Swamo: 
+-- ---------------------------------------------------------------------------
+-- 'enters' cards: their effects fire when they enter the battlefield.
+-- A targeted 'enters' effect asks for its target when the card is cast.
+-- ---------------------------------------------------------------------------
+
+-- Ember Whelp: {2}{R} Creature 2/1. When it enters, 2 damage to any target.
+INSERT INTO cards (id, name, mana_cost, rules_text, power, toughness)
+    VALUES (11, 'Ember Whelp', '{2}{R}', 'When this enters, it deals 2 damage to any target.', 2, 1);
+INSERT INTO card_types VALUES (11, 'Creature');
+INSERT INTO card_effects (card_id, position, event, action, amount, target)
+    VALUES (11, 1, 'enters', 'damage', 2, 'any');
+
+-- Curious Sprite: {1}{U} Creature 1/1. When it enters, draw a card.
+INSERT INTO cards (id, name, mana_cost, rules_text, power, toughness)
+    VALUES (12, 'Curious Sprite', '{1}{U}', 'When this enters, draw a card.', 1, 1);
+INSERT INTO card_types VALUES (12, 'Creature');
+INSERT INTO card_effects (card_id, position, event, action, amount, target)
+    VALUES (12, 1, 'enters', 'draw', 1, 'you');
+
+-- Hearth Warden: {2}{W} Creature 2/3. When it enters, gain 3 life.
+INSERT INTO cards (id, name, mana_cost, rules_text, power, toughness)
+    VALUES (13, 'Hearth Warden', '{2}{W}', 'When this enters, you gain 3 life.', 2, 3);
+INSERT INTO card_types VALUES (13, 'Creature');
+INSERT INTO card_effects (card_id, position, event, action, amount, target)
+    VALUES (13, 1, 'enters', 'gain_life', 3, 'you');
+
+-- ---------------------------------------------------------------------------
+-- Other triggers: no chosen targets yet (nobody is asked during these), so use
+-- you / opponent / each_creature / each_opponent.
+-- ---------------------------------------------------------------------------
+
+-- Scholar Owl: {1}{U} Creature 1/1. At the beginning of your upkeep, draw a card.
+INSERT INTO cards (id, name, mana_cost, rules_text, power, toughness)
+    VALUES (14, 'Scholar Owl', '{1}{U}', 'At the beginning of your upkeep, draw a card.', 1, 1);
+INSERT INTO card_types VALUES (14, 'Creature');
+INSERT INTO card_effects (card_id, position, event, action, amount, target)
+    VALUES (14, 1, 'upkeep', 'draw', 1, 'you');
+
+-- Ashen Hound: {1}{R} Creature 2/1. When it dies, 1 damage to each opponent.
+INSERT INTO cards (id, name, mana_cost, rules_text, power, toughness)
+    VALUES (15, 'Ashen Hound', '{1}{R}', 'When this dies, it deals 1 damage to each opponent.', 2, 1);
+INSERT INTO card_types VALUES (15, 'Creature');
+INSERT INTO card_effects (card_id, position, event, action, amount, target)
+    VALUES (15, 1, 'dies', 'damage', 1, 'opponent');
+
+-- Raging Boar: {2}{R} Creature 3/2. Whenever it attacks, 1 damage to each opponent.
+INSERT INTO cards (id, name, mana_cost, rules_text, power, toughness)
+    VALUES (16, 'Raging Boar', '{2}{R}', 'Whenever this attacks, it deals 1 damage to each opponent.', 3, 2);
+INSERT INTO card_types VALUES (16, 'Creature');
+INSERT INTO card_effects (card_id, position, event, action, amount, target)
+    VALUES (16, 1, 'attacks', 'damage', 1, 'opponent');
+
+--Swamo:
 
 
 -- ---------------------------------------------------------------------------

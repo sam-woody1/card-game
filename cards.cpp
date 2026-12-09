@@ -241,9 +241,23 @@ static void validate_card(const card& c) {
         throw std::runtime_error(c.card_name + ": creature is missing power or toughness");
     }
 
+    const bool is_spell = c.has_type(card_type::instant) || c.has_type(card_type::sorcery);
+    const bool is_land  = c.has_type(card_type::land);
+
     bool has_cast_effect = false;
     for (const effect& e : c.effects) {
         if (e.event == effect_event::cast) has_cast_effect = true;
+
+        // 'cast' effects only run for instants/sorceries; 'enters' only for things that enter.
+        if (c.is_permanent() && e.event == effect_event::cast)
+            throw std::runtime_error(c.card_name + ": permanents use 'enters', not 'cast'");
+        if (is_spell && e.event == effect_event::enters)
+            throw std::runtime_error(c.card_name + ": instants/sorceries never enter the battlefield, use 'cast'");
+        // Lands are played without targets, so a land's 'enters' can't ask for one.
+        const bool chosen_target = e.target == target_kind::any || e.target == target_kind::creature ||
+                                   e.target == target_kind::player;
+        if (is_land && e.event == effect_event::enters && chosen_target)
+            throw std::runtime_error(c.card_name + ": a land's 'enters' effect can't use a chosen target (any, creature, player)");
 
         // every action we have so far needs something to act on
         if (e.target == target_kind::none) {
@@ -265,7 +279,6 @@ static void validate_card(const card& c) {
             throw std::runtime_error(c.card_name + ": destroy must target a creature (creature, each_creature)");
     }
 
-    const bool is_spell = c.has_type(card_type::instant) || c.has_type(card_type::sorcery);
     if (is_spell && !has_cast_effect) {
         throw std::runtime_error(c.card_name + ": instant/sorcery has no 'cast' effect in card_effects");
     }

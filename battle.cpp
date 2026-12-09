@@ -15,12 +15,12 @@ static bool can_cast_now(const Battle& b, int player_index, const card& c){
     return is_main_phase_of(b,player_index);
 }
 
-// Every permanent enters through here, so it always gets a unique id.
-// (Later: 'enters' triggers fire here too.)
-static void enter_battlefield(Battle& b, int player_index, const card& c){
+static void enter_battlefield(Battle& b, int player_index, const card& c,
+                              const std::vector<target>& targets = {}){
     permanent perm{c};
     perm.id = b.next_permanent_id++;
     b.players[player_index].battlefield.push_back(perm);
+    resolve_effects(b, player_index, c, effect_event::enters, targets);
 }
 
 static bool play_land(Battle& b, int player_index, int hand_index){
@@ -35,11 +35,6 @@ static bool play_land(Battle& b, int player_index, int hand_index){
     return true;
 }
 
-static bool is_permanent(const card& c){
-    return c.has_type(card_type::creature) || c.has_type(card_type::artifact) ||
-            c.has_type(card_type::enchantment);
-}
-
 static bool cast_spell(Battle& b, int player_index, int hand_index, const std::vector<target>& targets){
     Player& p = b.players[player_index];
     const card& in_hand = p.hand[hand_index];
@@ -52,8 +47,8 @@ static bool cast_spell(Battle& b, int player_index, int hand_index, const std::v
     card c = in_hand; 
     p.hand.erase(p.hand.begin() + hand_index);
 
-    if(is_permanent(c)){
-        enter_battlefield(b, player_index, c);
+    if(c.is_permanent()){
+        enter_battlefield(b, player_index, c, targets);
     } else {
         resolve_effects(b, player_index, c, effect_event::cast, targets);
         p.graveyard.push_back(c);
@@ -105,6 +100,12 @@ void check_state_based_actions(Battle& b){
         lose_game(b, 1);
     }
 
+    // Creatures that die are remembered here (copies), and their 'dies' effects
+    // run only after BOTH loops: resolving calls check_state_based_actions
+    // again, which erases from the same vectors these loops are walking.
+    struct death { int controller; card source; };
+    std::vector<death> died;
+
     for (int i = 0; i < 2; i++){
         Player& p = b.players[i];
 
@@ -114,12 +115,22 @@ void check_state_based_actions(Battle& b){
             const bool lethal = is_creature &&
                 (perm.damage_marked >= current_toughness(b, perm) || perm.hit_by_deathtouch);
             if (lethal || perm.destroyed) {
+                // copy BEFORE erasing: after the erase 'perm' is a different permanent
+                if (is_creature) died.push_back(death{i, perm.source});   // only creatures "die"
                 p.graveyard.push_back(perm.source);
                 p.battlefield.erase(p.battlefield.begin() + j);
             }else{
                 ++j;
             }
         }
+    }
+
+    // A dies effect can kill more creatures; the check_state_based_actions call
+    // inside resolve_effects handles those (their own 'dies' fire there). It
+    // always ends: each round only acts on creatures that have just been removed.
+    for (const death& d : died) {
+        if (b.step == turn_step::game_over) break;   // nothing happens after the game ends
+        resolve_effects(b, d.controller, d.source, effect_event::dies, {});
     }
 }
 
@@ -150,9 +161,22 @@ static void cleanup_step(Battle& b){
         }
 }
 
+static void upkeep_step(Battle& b){
+    std::vector<card> check;
+    for (const permanent& perm : b.players[b.active_player].battlefield){
+        check.push_back(perm.source);
+    }
+
+    for(const card& d : check){
+        resolve_effects(b, b.active_player, d, effect_event::upkeep, {});
+    }
+    
+}
+
 static void enter_step (Battle& b){
     switch(b.step){
         case turn_step::untap: untap_step(b); break;
+        case turn_step::upkeep: upkeep_step(b); break;
         case turn_step::draw: draw_step(b); break; 
         case turn_step::combat_damage: combat_damage_step(b); break;
         case turn_step::end_combat: end_combat_step(b); break;

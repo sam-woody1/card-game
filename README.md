@@ -88,7 +88,7 @@ Library order: `library.back()` is the top (`Draw_card` takes from there),
 ## Status
 
 Working: casting, lands and mana, damage/draw/gain_life/destroy effects,
-combat with flying/haste/vigilance/trample/deathtouch, state-based actions, deck loading,
+combat with flying/haste/vigilance/trample/deathtouch, `enters`/`dies`/`upkeep`/`attacks` triggers (no chosen targets yet for the last three), state-based actions, deck loading,
 shuffle and draw, mulligan, put_on_bottom and keep_hand, and a playable
 two-player text game in main.cpp.
 
@@ -108,5 +108,5 @@ Only the active player acts in main phases (no instants on the opponent's turn y
 
 To do:
 - instants on the opponent's turn (priority)
-- `enters`/`dies`/`upkeep`/`attacks` triggers (loaded from the database but never fired yet)
+- Chosen targets for `dies`/`upkeep`/`attacks` triggers (needs a "pending trigger" list, the first step toward the stack)
 

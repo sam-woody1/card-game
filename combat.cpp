@@ -1,4 +1,5 @@
 #include "combat.h"
+#include "effects.h"
 #include <algorithm>
 
 bool can_attack(const permanent& perm){
@@ -27,6 +28,15 @@ bool declare_attackers (Battle& b, const std::vector<int>& attacker_indexes){
         perm.attacking = true; 
         if(!perm.source.has_keyword(keyword::vigilance)) perm.tapped = true;
     }
+
+    // 'attacks' effects: only after EVERY attacker is marked (they attack at the
+    // same moment), and from copies, because an effect can kill a creature and
+    // shift the indexes in attacker_indexes.
+    std::vector<card> attackers;
+    for (const int index : attacker_indexes)
+        attackers.push_back(p.battlefield[index].source);
+    for (const card& c : attackers)
+        resolve_effects(b, b.active_player, c, effect_event::attacks, {});
     return true;
 }
 

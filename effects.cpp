@@ -15,9 +15,11 @@ static bool is_creature_at(const Battle& b, int player_index, int permanent_inde
 }
 
 std::vector<target_kind> targets_needed(const card& c) {
+    // A permanent's targets are for its 'enters' effects; a spell's for its 'cast' ones.
+    const effect_event when = c.is_permanent() ? effect_event::enters : effect_event::cast;
     std::vector<target_kind> kinds;
     for (const effect& e : c.effects)
-        if (e.event == effect_event::cast && is_chosen(e.target))
+        if (e.event == when && is_chosen(e.target))
             kinds.push_back(e.target);
     return kinds;
 }

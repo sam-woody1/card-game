@@ -10,7 +10,9 @@
 
 static void show_hand(const Player& p){
     for(std::size_t i = 0; i < p.hand.size(); ++i){
-        std::cout << i << ": " << p.hand[i].card_name << "\n";
+        std::cout << i << ": " << p.hand[i].card_name;
+        if(!p.hand[i].rules_text.empty()) std::cout << " (" << p.hand[i].rules_text << ")";
+        std::cout << "\n";
     }
 }
 
